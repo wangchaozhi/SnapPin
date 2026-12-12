@@ -170,26 +170,29 @@ void OverlayWindow::setState(std::unique_ptr<OverlayState> state)
 
 QRect OverlayWindow::windowAt(const QPoint& pos) const
 {
-    // 找到最上层包含该点的顶层窗口，再在它的子控件里找面积最小的
+    // 默认只框选光标下的顶层窗口（大范围、稳定不乱跳）；按住 Cmd/Ctrl 时才细化到窗口内的局部元素
     int group = -1;
     QRect best;
     for (const DetectedWindow& w : m_windows) {
-        if (group < 0) {
-            if (!w.isChild && w.rect.contains(pos)) {
-                group = w.group;
-                best = w.rect;
-            }
-        } else if (w.group != group) {
-            break;
-        } else if (w.rect.contains(pos) && qint64(w.rect.width()) * w.rect.height() < qint64(best.width()) * best.height()) {
+        if (!w.isChild && w.rect.contains(pos)) {
+            group = w.group;
             best = w.rect;
+            break;
         }
     }
     if (group < 0)
         best = rect();
 
-    // 再在它里面按截图本身的像素细分：边框围成的矩形、按空白分开的文字段落 / 图标。
-    // 远程桌面、虚拟机里的界面没有窗口 / 控件信息也能细到按钮、输入框
+    if (!(QGuiApplication::queryKeyboardModifiers() & Qt::ControlModifier))
+        return best & rect();
+
+    // 按住 Cmd/Ctrl 时：先在系统子控件里找更小的，再按截图像素细分
+    for (const DetectedWindow& w : m_windows) {
+        if (w.isChild && w.group == group && w.rect.contains(pos)
+            && qint64(w.rect.width()) * w.rect.height() < qint64(best.width()) * best.height())
+            best = w.rect;
+    }
+
     const qreal dpr = m_shot.devicePixelRatio();
     if (!m_imageRegions)
         m_imageRegions = std::make_unique<ImageRegionDetector>(m_shotImage, qRound(kMinLineLength * dpr),
