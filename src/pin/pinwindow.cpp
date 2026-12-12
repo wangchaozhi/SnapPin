@@ -213,6 +213,7 @@ void PinWindow::mouseDoubleClickEvent(QMouseEvent* e)
 {
     if (e->button() != Qt::LeftButton)
         return;
+    m_dragging = false;
     if (e->modifiers() & Qt::ShiftModifier) // Shift+双击：缩略图 / 还原
         toggleThumbnail();
     else

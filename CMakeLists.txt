@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 # 发布构建由 CI 根据 tag（v1.2.3）传入版本号
-set(SNAPPIN_VERSION "0.2.45" CACHE STRING "Application version")
+set(SNAPPIN_VERSION "0.2.46" CACHE STRING "Application version")
 # 自动更新从这个仓库的 GitHub Releases 获取新版本
 set(SNAPPIN_GITHUB_REPO "wangchaozhi/SnapPin" CACHE STRING "owner/repo for update checks")
 # 版本号错了自动更新会反复提示，宁可构建失败
@@ -65,6 +65,7 @@ set(CORE_SOURCES
     src/translate/translator.h src/translate/translator.cpp
     src/translate/overlayrender.h src/translate/overlayrender.cpp
     src/translate/secretstore.h
+    src/translate/secretstore.cpp
     src/update/updater.h src/update/updater.cpp
 )
 
@@ -78,7 +79,6 @@ if(WIN32)
         src/platform/win/winwindowfinder.cpp
         src/platform/win/winhotkeymanager.cpp
         src/platform/win/winwheelthrottle.cpp
-        src/translate/secretstore_win.cpp
     )
 elseif(APPLE)
     set(PLATFORM_SOURCES
@@ -88,7 +88,6 @@ elseif(APPLE)
         src/platform/mac/macwindowfinder.mm
         src/platform/mac/machotkeymanager.mm
         src/platform/mac/macwheelthrottle.mm
-        src/translate/mac/secretstore_mac.mm
         src/translate/systemengine.h
         src/translate/mac/systemengine.mm
     )
@@ -99,7 +98,6 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/platform/linux/x11windowfinder.cpp
         src/platform/linux/x11hotkeymanager.cpp
         src/platform/linux/portalcapturer.cpp
-        src/translate/secretstore_linux.cpp
     )
 else()
     set(PLATFORM_SOURCES src/platform/generic/genericplatform.cpp)

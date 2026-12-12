@@ -4,6 +4,7 @@
 #include "imageregions.h"
 #include "overlaystates.h"
 
+#include <QApplication>
 #include <QClipboard>
 #include <QCursor>
 #include <QGuiApplication>
@@ -825,6 +826,18 @@ void OverlayWindow::leaveEvent(QEvent*)
     m_cursorInside = false;
     setHover({});
     update();
+}
+
+bool OverlayWindow::event(QEvent* e)
+{
+    if (e->type() == QEvent::WindowBlocked) {
+        // 截图中若有无关的模态弹窗（如后台翻译弹出隐私确认或语言包下载框）出现，
+        // 立刻关闭遮罩让出屏幕，避免全屏遮罩盖住模态框且无法响应 Esc/点击导致卡死
+        QWidget* modal = QApplication::activeModalWidget();
+        if (modal && modal->window() != this && !isAncestorOf(modal))
+            QTimer::singleShot(0, this, &OverlayWindow::cancel);
+    }
+    return QWidget::event(e);
 }
 
 void OverlayWindow::keyPressEvent(QKeyEvent* e)

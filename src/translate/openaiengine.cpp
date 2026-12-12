@@ -13,12 +13,13 @@
 #include <QTimer>
 #include <QUrl>
 #include <algorithm>
+#include <memory>
 
 namespace {
-constexpr int kTimeoutMs = 60 * 1000;
+constexpr int kTimeoutMs = 20 * 1000;
 constexpr int kModelsTimeoutMs = 15 * 1000;
-constexpr int kMaxRetries = 1;
-constexpr int kRetryDelayMs = 600;
+constexpr int kMaxRetries = 2;
+constexpr int kRetryDelayMs = 500;
 
 bool isLocalHost(const QString& host)
 {
@@ -79,7 +80,45 @@ QString extractGeminiContent(const QJsonObject& json, QString* finishReason)
 
 bool isRetryableHttpStatus(int status)
 {
-    return status == 0 || status == 408 || status == 429 || status >= 500;
+    return status == 408 || status == 429 || status >= 500;
+}
+
+bool isRetryableNetworkError(QNetworkReply::NetworkError err)
+{
+    switch (err) {
+    case QNetworkReply::RemoteHostClosedError:
+    case QNetworkReply::TemporaryNetworkFailureError:
+    case QNetworkReply::NetworkSessionFailedError:
+    case QNetworkReply::ProxyConnectionClosedError:
+    case QNetworkReply::ProxyTimeoutError:
+    case QNetworkReply::SslHandshakeFailedError:
+    case QNetworkReply::UnknownNetworkError:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool isNonTextGeminiModel(const QString& name)
+{
+    const QString lower = name.toLower();
+    static const QStringList kExcluded = {
+        QStringLiteral("-tts"),         QStringLiteral("-image"),       QStringLiteral("nano-banana"),
+        QStringLiteral("lyria"),        QStringLiteral("transcribe"),   QStringLiteral("robotics"),
+        QStringLiteral("computer-use"), QStringLiteral("deep-research"), QStringLiteral("embedding"),
+        QStringLiteral("imagen"),       QStringLiteral("veo"),          QStringLiteral("aqa"),
+    };
+    for (const QString& token : kExcluded) {
+        if (lower.contains(token))
+            return true;
+    }
+    return false;
+}
+
+bool shouldDisableGeminiThinking(const QString& model)
+{
+    const QString lower = model.toLower();
+    return lower.startsWith(QLatin1String("gemini-")) && !lower.contains(QLatin1String("-pro"));
 }
 
 } // namespace
@@ -141,6 +180,7 @@ QNetworkReply* OpenAiEngine::fetchModels(QNetworkAccessManager* net, const QStri
             request.setRawHeader("Authorization", "Bearer " + key.toUtf8());
     }
     request.setTransferTimeout(kModelsTimeoutMs);
+    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false); // 部分本地代理下 Qt HTTP/2 POST/GET 容易卡住
 
     QNetworkReply* reply = net->get(request);
     QPointer<QObject> guard(context);
@@ -188,6 +228,8 @@ QNetworkReply* OpenAiEngine::fetchModels(QNetworkAccessManager* net, const QStri
                 QString name = obj.value(QStringLiteral("name")).toString();
                 if (name.startsWith(QLatin1String("models/")))
                     name = name.mid(7);
+                if (isNonTextGeminiModel(name))
+                    continue;
                 addModel(name);
             }
         } else {
@@ -265,13 +307,20 @@ QString OpenAiEngine::setupError() const
 
 void OpenAiEngine::translate(const QStringList& texts, const QString& target, Callback onDone)
 {
+    translate(texts, target, nullptr, std::move(onDone));
+}
+
+void OpenAiEngine::translate(const QStringList& texts, const QString& target, QObject* context, Callback onDone)
+{
     const QString apiKey = readApiKeyFor(m_baseUrl, true);
-    sendRequest(texts, target, apiKey, 0, std::move(onDone));
+    sendRequest(texts, target, apiKey, 0, true, QPointer<QObject>(context), context != nullptr, std::move(onDone));
 }
 
 void OpenAiEngine::sendRequest(const QStringList& texts, const QString& target, const QString& apiKey, int attempt,
-                               Callback onDone)
+                               bool allowDisableThinking, QPointer<QObject> context, bool hasContext, Callback onDone)
 {
+    if (hasContext && !context)
+        return;
     const bool gemini = isGeminiNative();
     const QString system = QStringLiteral(
         "You are a translation engine. The user message is a JSON array of %1 strings recognized from a screenshot. "
@@ -303,6 +352,17 @@ void OpenAiEngine::sendRequest(const QStringList& texts, const QString& target, 
         request.setUrl(QUrl(endpoint));
         if (!apiKey.isEmpty())
             request.setRawHeader("x-goog-api-key", apiKey.toUtf8());
+        QJsonObject genConfig{
+            {QStringLiteral("temperature"), 0},
+            {QStringLiteral("responseMimeType"), QStringLiteral("application/json")},
+            {QStringLiteral("responseSchema"),
+             QJsonObject{{QStringLiteral("type"), QStringLiteral("ARRAY")},
+                         {QStringLiteral("items"), QJsonObject{{QStringLiteral("type"), QStringLiteral("STRING")}}}}},
+        };
+        // 新版 Gemini 默认开启深度思考，简单翻译也会耗时更久；关闭思考可秒出译文（若模型不支持则在 400 时自动回退重试）
+        const bool sentThinkingConfig = allowDisableThinking && shouldDisableGeminiThinking(m_model);
+        if (sentThinkingConfig)
+            genConfig.insert(QStringLiteral("thinkingConfig"), QJsonObject{{QStringLiteral("thinkingBudget"), 0}});
         body = QJsonObject{
             {QStringLiteral("systemInstruction"),
              QJsonObject{{QStringLiteral("parts"), QJsonArray{QJsonObject{{QStringLiteral("text"), system}}}}}},
@@ -310,13 +370,7 @@ void OpenAiEngine::sendRequest(const QStringList& texts, const QString& target, 
              QJsonArray{QJsonObject{{QStringLiteral("role"), QStringLiteral("user")},
                                     {QStringLiteral("parts"),
                                      QJsonArray{QJsonObject{{QStringLiteral("text"), userPayload}}}}}}},
-            {QStringLiteral("generationConfig"),
-             QJsonObject{{QStringLiteral("temperature"), 0},
-                         {QStringLiteral("responseMimeType"), QStringLiteral("application/json")},
-                         {QStringLiteral("responseSchema"),
-                          QJsonObject{{QStringLiteral("type"), QStringLiteral("ARRAY")},
-                                      {QStringLiteral("items"),
-                                       QJsonObject{{QStringLiteral("type"), QStringLiteral("STRING")}}}}}}},
+            {QStringLiteral("generationConfig"), genConfig},
         };
     } else {
         // 地址可以填到 /v1 为止，也可以填完整的 /chat/completions
@@ -336,21 +390,56 @@ void OpenAiEngine::sendRequest(const QStringList& texts, const QString& target, 
     }
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setTransferTimeout(kTimeoutMs);
+    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false); // 避免通过本地代理（v2rayN / Clash）时 HTTP/2 挂起
 
     QNetworkReply* reply = m_net->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
     const int count = int(texts.size());
-    connect(reply, &QNetworkReply::finished, this, [this, reply, gemini, texts, target, apiKey, attempt, count, onDone] {
+
+    // 硬超时保护：即使 DNS / TLS 握手卡住也能在 20 秒内明确超时中止，避免界面永久卡在“正在翻译…”
+    auto timedOut = std::make_shared<bool>(false);
+    auto* timeoutTimer = new QTimer(reply);
+    timeoutTimer->setSingleShot(true);
+    connect(timeoutTimer, &QTimer::timeout, reply, [reply, timedOut] {
+        *timedOut = true;
+        reply->abort();
+    });
+    timeoutTimer->start(kTimeoutMs);
+
+    // 宿主窗口（贴图 / OCR 窗口）被双击关闭时立刻中止进行中的请求
+    if (hasContext && context)
+        connect(context, &QObject::destroyed, reply, &QNetworkReply::abort);
+
+    const bool sentThinkingConfig = gemini && allowDisableThinking && shouldDisableGeminiThinking(m_model);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, timeoutTimer, timedOut, gemini, sentThinkingConfig, allowDisableThinking, texts, target, apiKey, attempt,
+             context, hasContext, count, onDone] {
+        timeoutTimer->stop();
         reply->deleteLater();
+        if (hasContext && !context)
+            return;
         const QByteArray data = reply->readAll();
         const QJsonObject json = QJsonDocument::fromJson(data).object();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
+        if (*timedOut || reply->error() == QNetworkReply::TimeoutError) {
+            onDone({}, tr("请求超时（%1 秒未响应），请检查网络或代理设置").arg(kTimeoutMs / 1000));
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError) {
+            // 部分 Gemini 模型不支持 thinkingBudget=0，遇到 400 时自动去掉 thinkingConfig 重试一次
+            if (sentThinkingConfig && status == 400) {
+                sendRequest(texts, target, apiKey, attempt, false, context, hasContext, onDone);
+                return;
+            }
+            const bool retryableNet = status == 0 && isRetryableNetworkError(reply->error());
             if (attempt < kMaxRetries && reply->error() != QNetworkReply::OperationCanceledError
-                && isRetryableHttpStatus(status)) {
-                QTimer::singleShot(kRetryDelayMs, this, [this, texts, target, apiKey, attempt, onDone] {
-                    sendRequest(texts, target, apiKey, attempt + 1, onDone);
-                });
+                && (isRetryableHttpStatus(status) || retryableNet)) {
+                if (retryableNet)
+                    m_net->clearConnectionCache(); // 代理偶发断开 TLS 连接时清掉连接池，下次新建连接
+                QTimer::singleShot(kRetryDelayMs, this,
+                                   [this, texts, target, apiKey, attempt, allowDisableThinking, context, hasContext, onDone] {
+                                       sendRequest(texts, target, apiKey, attempt + 1, allowDisableThinking, context, hasContext, onDone);
+                                   });
                 return;
             }
             // 服务返回的错误说明比 Qt 的网络错误更有用（Key 不对、余额不足、限流…）
@@ -380,9 +469,10 @@ void OpenAiEngine::sendRequest(const QStringList& texts, const QString& target, 
         if (out.isEmpty()) {
             // 模型偶发格式走偏时自动重试一次
             if (attempt < kMaxRetries && finishReason != QLatin1String("SAFETY")) {
-                QTimer::singleShot(kRetryDelayMs, this, [this, texts, target, apiKey, attempt, onDone] {
-                    sendRequest(texts, target, apiKey, attempt + 1, onDone);
-                });
+                QTimer::singleShot(kRetryDelayMs, this,
+                                   [this, texts, target, apiKey, attempt, allowDisableThinking, context, hasContext, onDone] {
+                                       sendRequest(texts, target, apiKey, attempt + 1, allowDisableThinking, context, hasContext, onDone);
+                                   });
                 return;
             }
             if (finishReason == QLatin1String("SAFETY"))

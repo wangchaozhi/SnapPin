@@ -1,5 +1,6 @@
 #include "macplatform.h"
 
+#include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -46,9 +47,10 @@ void applyLayer(QWidget* w, FloatingLayer layer, bool allowActivate)
                              | NSWindowCollectionBehaviorFullScreenAuxiliary
                              | NSWindowCollectionBehaviorIgnoresCycle;
     if (layer == FloatingLayer::Pin) {
-        // 高于普通窗口、悬浮工具窗、Dock 和菜单栏，但低于截图遮罩与右键弹出菜单
-        win.level = NSStatusWindowLevel;
-        if (w->isVisible())
+        // 使用 NSFloatingWindowLevel（3）：高于所有普通应用窗口（0）和全屏空间，
+        // 同时不会压住本程序弹出的模态提示框 / 确认框（同样在浮动层或模态面板层）
+        win.level = NSFloatingWindowLevel;
+        if (w->isVisible() && !QApplication::activeModalWidget())
             [win orderFrontRegardless];
         return;
     }
@@ -75,9 +77,10 @@ public:
         , m_widget(w)
         , m_layer(layer)
     {
-        // 切到其他应用时（如点击别的窗口、切换桌面空间），重新确认顶层级别，避免 Qt / 系统把置顶窗压下去
+        // 切到其他应用时（如点击别的窗口、切换桌面空间），重新确认顶层级别，避免 Qt / 系统把置顶窗压下去；
+        // 有模态弹窗（翻译确认、颜色选择、更新弹窗等）打开时不压到弹窗上面
         connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState) {
-            if (m_widget && m_widget->isVisible())
+            if (m_widget && m_widget->isVisible() && !QApplication::activeModalWidget())
                 applyLayer(m_widget, m_layer, false);
         });
     }
@@ -85,14 +88,17 @@ public:
     bool eventFilter(QObject* obj, QEvent* e) override
     {
         const auto type = e->type();
-        if (type == QEvent::Show || type == QEvent::WinIdChange || type == QEvent::WindowDeactivate) {
+        if (type == QEvent::Show || type == QEvent::WinIdChange
+            || (type == QEvent::WindowDeactivate && m_layer == FloatingLayer::Pin)) {
+            if (type != QEvent::Show && QApplication::activeModalWidget())
+                return false;
             auto* w = static_cast<QWidget*>(obj);
             const bool allowActivate = (type == QEvent::Show);
             applyLayer(w, m_layer, allowActivate);
             if (type == QEvent::Show) {
-                // Qt 在原生窗口真正显示时可能重设层级，事件循环回来后再设一次（若期间已隐藏则不再拉起）
+                // Qt 在原生窗口真正显示时可能重设层级，事件循环回来后再设一次（若期间已隐藏或弹了模态窗则不再拉起）
                 QTimer::singleShot(0, this, [this] {
-                    if (m_widget && m_widget->isVisible())
+                    if (m_widget && m_widget->isVisible() && !QApplication::activeModalWidget())
                         applyLayer(m_widget, m_layer, true);
                 });
             }

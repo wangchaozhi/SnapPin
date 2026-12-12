@@ -16,4 +16,10 @@ public:
     virtual QString setupError() const { return QString(); } // 缺少必要的设置（比如 API Key）时说明原因
     // target 是具体的语言代码（zh-Hans、en…），不会是 "auto"
     virtual void translate(const QStringList& texts, const QString& target, Callback onDone) = 0;
+    // 带生命周期上下文的重载：context 销毁（如用户双击关闭贴图）时可立即中止进行中的网络请求
+    virtual void translate(const QStringList& texts, const QString& target, QObject* context, Callback onDone)
+    {
+        Q_UNUSED(context)
+        translate(texts, target, std::move(onDone));
+    }
 };

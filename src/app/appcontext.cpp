@@ -298,7 +298,7 @@ CaptureSession* AppContext::newSession(PinWindow* editTarget, FinishAction copyA
 
 void AppContext::startCapture(FinishAction copyAction)
 {
-    if (m_session || m_scrollSession || m_settingsOpen) // 已在截图中，或正在设置快捷键
+    if (m_session || m_scrollSession || m_settingsOpen || QApplication::activeModalWidget()) // 已在截图中，或有模态弹窗打开
         return;
     CaptureSession* session = newSession(nullptr, copyAction);
     session->setIncludeCursor(m_settings.captureCursor);
@@ -307,7 +307,7 @@ void AppContext::startCapture(FinishAction copyAction)
 
 void AppContext::editPin(PinWindow* pin)
 {
-    if (m_session || m_scrollSession || m_settingsOpen)
+    if (m_session || m_scrollSession || m_settingsOpen || QApplication::activeModalWidget())
         return;
     const QImage image = pin->image();
     const QPoint pos = pin->imagePos();
@@ -396,8 +396,8 @@ void AppContext::translatePin(PinWindow* pin, bool closeOnFail)
         for (const TextBlock& b : blocks)
             texts << b.text;
         pin->setStatus(m_translator->remoteHost().isEmpty()
-                           ? tr("正在翻译…")
-                           : tr("正在翻译（文字发送到 %1）…").arg(m_translator->remoteHost()));
+                           ? tr("正在翻译…（双击取消）")
+                           : tr("正在翻译（%1）… 双击取消").arg(m_translator->remoteHost()));
         m_translator->translate(texts, Translator::targetLanguage(), pin, pin,
                                 [pin, image, blocks, fail](const TranslateResult& t) {
                                     if (!t.error.isEmpty())

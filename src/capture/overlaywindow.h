@@ -71,6 +71,7 @@ protected:
     void wheelEvent(QWheelEvent*) override;
     void showEvent(QShowEvent*) override;
     void leaveEvent(QEvent*) override;
+    bool event(QEvent* e) override;
 
 private:
     QImage renderResult() const;
