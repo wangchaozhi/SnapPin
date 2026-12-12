@@ -4,12 +4,16 @@
 
 #include <QDialog>
 #include <QMap>
+#include <QPointer>
 
 class ActionRegistry;
 class QCheckBox;
 class QComboBox;
 class QKeySequenceEdit;
 class QLineEdit;
+class QNetworkAccessManager;
+class QNetworkReply;
+class QPushButton;
 class QSpinBox;
 
 class SettingsDialog : public QDialog {
@@ -26,6 +30,8 @@ private:
     QWidget* createGeneralPage(const QString& historyDir);
     QWidget* createHotkeyPage(const ActionRegistry& actions);
     QWidget* createTranslatePage();
+    void switchApiKeyForUrl(const QString& url);
+    void refreshModels(bool interactive);
 
     AppSettings m_settings;
     QCheckBox* m_autostart = nullptr;
@@ -42,7 +48,12 @@ private:
     QMap<QString, QKeySequenceEdit*> m_hotkeyEdits;
     QComboBox* m_translateEngine = nullptr;
     QLineEdit* m_openAiUrl = nullptr;
-    QLineEdit* m_openAiModel = nullptr;
+    QComboBox* m_openAiModel = nullptr;
+    QPushButton* m_refreshModels = nullptr;
     QLineEdit* m_openAiKey = nullptr;
-    QString m_savedKey;
+    QNetworkAccessManager* m_net = nullptr;
+    QPointer<QNetworkReply> m_modelsReply;
+    QString m_currentKeySecret;
+    QMap<QString, QString> m_loadedKeys;  // 从钥匙串读出的原值，按主机密钥名隔离
+    QMap<QString, QString> m_pendingKeys; // 本次打开设置对话框期间编辑过的值
 };

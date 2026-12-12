@@ -3,22 +3,28 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDesktopServices>
+#include <QDialog>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QMessageBox>
+#include <QLabel>
 #include <QNetworkReply>
 #include <QPointer>
 #include <QProcess>
-#include <QProgressDialog>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStyleHints>
+#include <QTextBrowser>
 #include <QTimer>
+#include <QVBoxLayout>
 #include <memory>
 
 namespace {
@@ -69,6 +75,160 @@ bool isHttpsUrl(const QUrl& url)
 {
     return url.isValid() && url.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) == 0 && !url.host().isEmpty();
 }
+
+bool isDarkTheme()
+{
+    return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+}
+
+QString formatBytes(qint64 bytes)
+{
+    if (bytes < 1024)
+        return QStringLiteral("%1 B").arg(bytes);
+    if (bytes < 1024 * 1024)
+        return QStringLiteral("%1 KB").arg(bytes / 1024.0, 0, 'f', 1);
+    return QStringLiteral("%1 MB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
+}
+
+QString updateDialogStyle(bool dark)
+{
+    if (dark) {
+        return QStringLiteral(
+            "QDialog{background:#23252a;}"
+            "#UpdateTitle{color:#f2f3f5;font-size:15px;font-weight:600;}"
+            "#UpdateVersion{color:#9ecbff;background:rgba(10,132,255,0.18);border-radius:10px;"
+            "  padding:2px 9px;font-size:12px;font-weight:600;}"
+            "#UpdateSub{color:#9ea2ab;font-size:12px;}"
+            "#UpdateNotes{background:#1b1d21;color:#dfe2e8;border:1px solid #363941;border-radius:8px;"
+            "  padding:8px 10px;font-size:12px;}"
+            "#UpdatePrimary{color:#ffffff;background:#0a84ff;border:none;border-radius:7px;"
+            "  padding:6px 16px;font-size:12px;font-weight:600;}"
+            "#UpdatePrimary:hover{background:#2493ff;}"
+            "#UpdatePrimary:pressed{background:#006ee6;}"
+            "#UpdateSec{color:#e6e8ec;background:#34373e;border:1px solid #444852;border-radius:7px;"
+            "  padding:6px 14px;font-size:12px;}"
+            "#UpdateSec:hover{background:#40444d;}"
+            "#UpdateGhost{color:#9ea2ab;background:transparent;border:none;border-radius:6px;"
+            "  padding:6px 8px;font-size:12px;}"
+            "#UpdateGhost:hover{color:#f2f3f5;background:rgba(255,255,255,0.08);}"
+            "QProgressBar{background:#34373e;border:none;border-radius:4px;}"
+            "QProgressBar::chunk{background:#0a84ff;border-radius:4px;}");
+    }
+    return QStringLiteral(
+        "QDialog{background:#fcfcfd;}"
+        "#UpdateTitle{color:#1c1e22;font-size:15px;font-weight:600;}"
+        "#UpdateVersion{color:#0066d6;background:rgba(0,122,255,0.11);border-radius:10px;"
+        "  padding:2px 9px;font-size:12px;font-weight:600;}"
+        "#UpdateSub{color:#686d78;font-size:12px;}"
+        "#UpdateNotes{background:#f4f5f8;color:#2c3038;border:1px solid #dfe2e8;border-radius:8px;"
+        "  padding:8px 10px;font-size:12px;}"
+        "#UpdatePrimary{color:#ffffff;background:#007aff;border:none;border-radius:7px;"
+        "  padding:6px 16px;font-size:12px;font-weight:600;}"
+        "#UpdatePrimary:hover{background:#1888ff;}"
+        "#UpdatePrimary:pressed{background:#0066d6;}"
+        "#UpdateSec{color:#25282e;background:#eff1f5;border:1px solid #dcdfe6;border-radius:7px;"
+        "  padding:6px 14px;font-size:12px;}"
+        "#UpdateSec:hover{background:#e4e7ee;}"
+        "#UpdateGhost{color:#686d78;background:transparent;border:none;border-radius:6px;"
+        "  padding:6px 8px;font-size:12px;}"
+        "#UpdateGhost:hover{color:#1c1e22;background:rgba(0,0,0,0.06);}"
+        "QProgressBar{background:#e6e8ee;border:none;border-radius:4px;}"
+        "QProgressBar::chunk{background:#007aff;border-radius:4px;}");
+}
+
+class UpdateDownloadDialog : public QDialog {
+public:
+    explicit UpdateDownloadDialog(const QString& version, const QString& assetName)
+        : QDialog(nullptr)
+    {
+        setWindowTitle(tr("SnapPin 更新"));
+        setWindowFlag(Qt::WindowStaysOnTopHint);
+        setAttribute(Qt::WA_DeleteOnClose);
+        setFixedWidth(380);
+        setStyleSheet(updateDialogStyle(isDarkTheme()));
+
+        auto* icon = new QLabel(this);
+        icon->setPixmap(QApplication::windowIcon().pixmap(32, 32));
+        icon->setFixedSize(32, 32);
+
+        auto* title = new QLabel(tr("正在下载 SnapPin %1").arg(version), this);
+        title->setObjectName(QStringLiteral("UpdateTitle"));
+        m_percent = new QLabel(QStringLiteral("0%"), this);
+        m_percent->setObjectName(QStringLiteral("UpdateVersion"));
+
+        auto* fileLabel = new QLabel(assetName, this);
+        fileLabel->setObjectName(QStringLiteral("UpdateSub"));
+
+        auto* titleCol = new QVBoxLayout;
+        titleCol->setSpacing(2);
+        auto* titleRow = new QHBoxLayout;
+        titleRow->setSpacing(8);
+        titleRow->addWidget(title);
+        titleRow->addStretch();
+        titleRow->addWidget(m_percent);
+        titleCol->addLayout(titleRow);
+        titleCol->addWidget(fileLabel);
+
+        auto* header = new QHBoxLayout;
+        header->setSpacing(10);
+        header->addWidget(icon, 0, Qt::AlignTop);
+        header->addLayout(titleCol, 1);
+
+        m_bar = new QProgressBar(this);
+        m_bar->setRange(0, 100);
+        m_bar->setValue(0);
+        m_bar->setTextVisible(false);
+        m_bar->setFixedHeight(8);
+
+        m_detail = new QLabel(tr("正在连接服务器…"), this);
+        m_detail->setObjectName(QStringLiteral("UpdateSub"));
+
+        auto* cancel = new QPushButton(tr("取消"), this);
+        cancel->setObjectName(QStringLiteral("UpdateSec"));
+        cancel->setCursor(Qt::PointingHandCursor);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+
+        auto* footer = new QHBoxLayout;
+        footer->addWidget(m_detail, 1);
+        footer->addWidget(cancel);
+
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(18, 16, 18, 16);
+        layout->setSpacing(12);
+        layout->addLayout(header);
+        layout->addWidget(m_bar);
+        layout->addLayout(footer);
+
+        m_clock.start();
+    }
+
+    void setProgress(qint64 got, qint64 total)
+    {
+        if (total > 0) {
+            if (m_bar->maximum() == 0)
+                m_bar->setRange(0, 100);
+            const int pct = qBound(0, int(got * 100 / total), 100);
+            m_bar->setValue(pct);
+            m_percent->setText(QStringLiteral("%1%").arg(pct));
+        } else {
+            m_bar->setRange(0, 0);
+            m_percent->setText(QStringLiteral("…"));
+        }
+        const qint64 elapsedMs = m_clock.elapsed();
+        QString info = total > 0 ? QStringLiteral("%1 / %2").arg(formatBytes(got), formatBytes(total)) : formatBytes(got);
+        if (elapsedMs > 400 && got > 0) {
+            const qint64 bps = got * 1000 / elapsedMs;
+            info += QStringLiteral("  ·  %1/s").arg(formatBytes(bps));
+        }
+        m_detail->setText(info);
+    }
+
+private:
+    QProgressBar* m_bar = nullptr;
+    QLabel* m_percent = nullptr;
+    QLabel* m_detail = nullptr;
+    QElapsedTimer m_clock;
+};
 
 // 安装脚本写的结果，重启后读取并提示
 QString installLogPath()
@@ -307,26 +467,100 @@ void Updater::handleRelease(QNetworkReply* reply, bool interactive)
 
 void Updater::prompt(const ReleaseInfo& info)
 {
-    QMessageBox box;
-    box.setWindowTitle(tr("SnapPin 更新"));
-    box.setIcon(QMessageBox::Information);
-    box.setText(tr("发现新版本 %1（当前 %2）").arg(info.version.toString(), QStringLiteral(APP_VERSION)));
-    if (!info.notes.isEmpty())
-        box.setDetailedText(info.notes);
-    const bool selfInstall = canSelfInstall() && isHttpsUrl(info.assetUrl);
-    box.setInformativeText(selfInstall ? tr("下载后将自动安装并重启 SnapPin。")
-                                       : tr("将打开发布页面，请手动下载安装。"));
-    QPushButton* update = box.addButton(selfInstall ? tr("立即更新") : tr("打开发布页"), QMessageBox::AcceptRole);
-    QPushButton* skip = box.addButton(tr("跳过此版本"), QMessageBox::RejectRole);
-    box.addButton(tr("稍后"), QMessageBox::RejectRole);
-    box.setDefaultButton(update);
-    box.setWindowFlag(Qt::WindowStaysOnTopHint);
-    box.exec();
+    QDialog dlg;
+    dlg.setWindowTitle(tr("SnapPin 更新"));
+    dlg.setWindowFlag(Qt::WindowStaysOnTopHint);
+    dlg.setMinimumWidth(440);
+    dlg.setMaximumWidth(520);
+    dlg.setStyleSheet(updateDialogStyle(isDarkTheme()));
 
-    if (box.clickedButton() == skip) {
+    const bool selfInstall = canSelfInstall() && isHttpsUrl(info.assetUrl);
+
+    auto* icon = new QLabel(&dlg);
+    icon->setPixmap(QApplication::windowIcon().pixmap(44, 44));
+    icon->setFixedSize(44, 44);
+
+    auto* title = new QLabel(tr("发现新版本"), &dlg);
+    title->setObjectName(QStringLiteral("UpdateTitle"));
+    auto* ver = new QLabel(QStringLiteral("%1  →  %2").arg(QStringLiteral(APP_VERSION), info.version.toString()), &dlg);
+    ver->setObjectName(QStringLiteral("UpdateVersion"));
+
+    auto* titleRow = new QHBoxLayout;
+    titleRow->setSpacing(8);
+    titleRow->addWidget(title);
+    titleRow->addWidget(ver);
+    titleRow->addStretch();
+
+    auto* sub = new QLabel(selfInstall ? tr("下载完成后将自动安装并重启 SnapPin。")
+                                       : tr("当前安装位置不支持自动替换，将打开发布页手动下载。"),
+                           &dlg);
+    sub->setObjectName(QStringLiteral("UpdateSub"));
+    sub->setWordWrap(true);
+
+    auto* headerText = new QVBoxLayout;
+    headerText->setSpacing(4);
+    headerText->addLayout(titleRow);
+    headerText->addWidget(sub);
+
+    auto* header = new QHBoxLayout;
+    header->setSpacing(12);
+    header->addWidget(icon, 0, Qt::AlignTop);
+    header->addLayout(headerText, 1);
+
+    auto* layout = new QVBoxLayout(&dlg);
+    layout->setContentsMargins(20, 18, 20, 18);
+    layout->setSpacing(14);
+    layout->addLayout(header);
+
+    if (!info.notes.trimmed().isEmpty()) {
+        auto* notes = new QTextBrowser(&dlg);
+        notes->setObjectName(QStringLiteral("UpdateNotes"));
+        notes->setOpenExternalLinks(true);
+        notes->setMarkdown(info.notes);
+        notes->setMinimumHeight(110);
+        notes->setMaximumHeight(220);
+        layout->addWidget(notes);
+    }
+
+    enum class Choice { Later, Skip, Update };
+    Choice choice = Choice::Later;
+
+    auto* skipBtn = new QPushButton(tr("跳过此版本"), &dlg);
+    skipBtn->setObjectName(QStringLiteral("UpdateGhost"));
+    skipBtn->setCursor(Qt::PointingHandCursor);
+    auto* laterBtn = new QPushButton(tr("稍后"), &dlg);
+    laterBtn->setObjectName(QStringLiteral("UpdateSec"));
+    laterBtn->setCursor(Qt::PointingHandCursor);
+    auto* updateBtn = new QPushButton(selfInstall ? tr("立即更新") : tr("打开发布页"), &dlg);
+    updateBtn->setObjectName(QStringLiteral("UpdatePrimary"));
+    updateBtn->setCursor(Qt::PointingHandCursor);
+    updateBtn->setDefault(true);
+
+    connect(skipBtn, &QPushButton::clicked, &dlg, [&] {
+        choice = Choice::Skip;
+        dlg.accept();
+    });
+    connect(laterBtn, &QPushButton::clicked, &dlg, &QDialog::reject);
+    connect(updateBtn, &QPushButton::clicked, &dlg, [&] {
+        choice = Choice::Update;
+        dlg.accept();
+    });
+
+    auto* buttons = new QHBoxLayout;
+    buttons->setSpacing(8);
+    buttons->addWidget(skipBtn);
+    buttons->addStretch();
+    buttons->addWidget(laterBtn);
+    buttons->addWidget(updateBtn);
+    layout->addLayout(buttons);
+
+    dlg.adjustSize();
+    dlg.exec();
+
+    if (choice == Choice::Skip) {
         m_busy = false;
         QSettings().setValue(QStringLiteral("update/skipVersion"), info.version.toString());
-    } else if (box.clickedButton() == update) {
+    } else if (choice == Choice::Update) {
         if (selfInstall) {
             download(info);
         } else {
@@ -361,12 +595,9 @@ void Updater::download(const ReleaseInfo& info)
     req.setTransferTimeout(0); // 大文件下载不设总超时
     QNetworkReply* reply = m_net.get(req);
 
-    QPointer<QProgressDialog> progress = new QProgressDialog(tr("正在下载 %1 ...").arg(info.assetName), tr("取消"), 0, 100);
-    progress->setWindowTitle(tr("SnapPin 更新"));
-    progress->setAttribute(Qt::WA_DeleteOnClose);
-    progress->setMinimumDuration(0);
-    progress->setValue(0);
-    connect(progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
+    QPointer<UpdateDownloadDialog> progress = new UpdateDownloadDialog(info.version.toString(), info.assetName);
+    connect(progress, &QDialog::rejected, reply, &QNetworkReply::abort);
+    progress->show();
 
     auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
     auto writeFailed = std::make_shared<bool>(false);
@@ -383,8 +614,7 @@ void Updater::download(const ReleaseInfo& info)
             return;
         if (total <= 0)
             total = info.assetSize;
-        if (total > 0)
-            progress->setValue(int(got * 100 / total));
+        progress->setProgress(got, total);
     });
     connect(reply, &QNetworkReply::finished, this, [this, reply, file, hash, writeFailed, progress, info, path] {
         m_busy = false;

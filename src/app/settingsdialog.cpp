@@ -20,6 +20,9 @@
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QGroupBox>
 #include <QKeySequenceEdit>
@@ -221,10 +224,23 @@ QWidget* SettingsDialog::createTranslatePage()
         preset->addItem(p.name, QStringList{p.url, p.model});
     m_openAiUrl = new QLineEdit(m_settings.openAiBaseUrl, online);
     m_openAiUrl->setPlaceholderText(OpenAiEngine::defaultBaseUrl());
-    m_openAiModel = new QLineEdit(m_settings.openAiModel, online);
-    m_openAiModel->setPlaceholderText(OpenAiEngine::defaultModel());
-    m_savedKey = readSecret(OpenAiEngine::apiKeySecret());
-    m_openAiKey = new QLineEdit(m_savedKey, online);
+    m_openAiModel = new QComboBox(online);
+    m_openAiModel->setEditable(true);
+    m_openAiModel->setInsertPolicy(QComboBox::NoInsert);
+    m_openAiModel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_openAiModel->lineEdit()->setPlaceholderText(OpenAiEngine::defaultModel());
+    m_openAiModel->setCurrentText(m_settings.openAiModel);
+    m_refreshModels = new QPushButton(tr("刷新"), online);
+    m_refreshModels->setToolTip(tr("从接口自动获取最新可用模型列表"));
+    m_refreshModels->setFocusPolicy(Qt::NoFocus);
+    auto* modelRow = new QHBoxLayout;
+    modelRow->addWidget(m_openAiModel, 1);
+    modelRow->addWidget(m_refreshModels);
+
+    m_currentKeySecret = OpenAiEngine::apiKeySecretFor(m_settings.openAiBaseUrl);
+    const QString initialKey = OpenAiEngine::readApiKeyFor(m_settings.openAiBaseUrl, true);
+    m_loadedKeys.insert(m_currentKeySecret, initialKey);
+    m_openAiKey = new QLineEdit(initialKey, online);
     m_openAiKey->setEchoMode(QLineEdit::Password);
     m_openAiKey->setPlaceholderText(tr("本机服务（如 Ollama）可以不填"));
     auto* reveal = new QPushButton(tr("显示"), online);
@@ -239,21 +255,32 @@ QWidget* SettingsDialog::createTranslatePage()
     keyRow->addWidget(reveal);
     for (int i = 1; i < preset->count(); ++i) {
         const QStringList d = preset->itemData(i).toStringList();
-        if (d.value(0) == m_settings.openAiBaseUrl && d.value(1) == m_settings.openAiModel)
+        if (d.value(0) == m_settings.openAiBaseUrl) {
             preset->setCurrentIndex(i);
+            break;
+        }
     }
     connect(preset, &QComboBox::activated, this, [this, preset](int i) {
         const QStringList d = preset->itemData(i).toStringList();
         if (d.size() == 2) {
             m_openAiUrl->setText(d[0]);
-            m_openAiModel->setText(d[1]);
+            m_openAiModel->setCurrentText(d[1]);
+            switchApiKeyForUrl(d[0]);
+            refreshModels(false);
         }
     });
+    connect(m_refreshModels, &QPushButton::clicked, this, [this] { refreshModels(true); });
+    connect(m_openAiUrl, &QLineEdit::editingFinished, this, [this] {
+        switchApiKeyForUrl(m_openAiUrl->text());
+        refreshModels(false);
+    });
+    connect(m_openAiKey, &QLineEdit::editingFinished, this, [this] { refreshModels(false); });
     form->addRow(tr("服务："), preset);
     form->addRow(tr("接口地址："), m_openAiUrl);
-    form->addRow(tr("模型："), m_openAiModel);
+    form->addRow(tr("模型："), modelRow);
     form->addRow(tr("API Key："), keyRow);
-    auto* keyHint = new QLabel(tr("API Key 保存在%1，不会写进设置文件。").arg(secretStoreName()), online);
+    auto* keyHint = new QLabel(tr("每个服务商的 API Key 独立保存在%1，切换服务时自动切换，不会写进设置文件。").arg(secretStoreName()),
+                               online);
     keyHint->setWordWrap(true);
     keyHint->setStyleSheet(QStringLiteral("color:gray;"));
     form->addRow(keyHint);
@@ -283,17 +310,87 @@ QWidget* SettingsDialog::createTranslatePage()
     const int engineIndex = m_translateEngine->findData(m_settings.translateEngine);
     m_translateEngine->setCurrentIndex(engineIndex >= 0 ? engineIndex : m_translateEngine->count() - 1);
     updateEnabled();
+    refreshModels(false);
 
     layout->addStretch();
     return page;
 }
 
+void SettingsDialog::refreshModels(bool interactive)
+{
+    if (!m_openAiModel || !m_refreshModels)
+        return;
+    if (m_modelsReply) {
+        m_modelsReply->abort();
+        m_modelsReply = nullptr;
+    }
+    if (!m_net)
+        m_net = new QNetworkAccessManager(this);
+
+    m_refreshModels->setEnabled(false);
+    m_refreshModels->setText(tr("获取中…"));
+    m_modelsReply = OpenAiEngine::fetchModels(
+        m_net, m_openAiUrl->text(), m_openAiKey->text(), this,
+        [this, interactive](const QStringList& models, const QString& error) {
+            m_refreshModels->setEnabled(true);
+            m_refreshModels->setText(tr("刷新"));
+            if (!error.isEmpty()) {
+                m_refreshModels->setToolTip(tr("获取模型列表失败：%1").arg(error));
+                if (interactive)
+                    QMessageBox::warning(this, tr("获取模型列表"), tr("无法获取模型列表：\n%1").arg(error));
+                return;
+            }
+            const QString current = m_openAiModel->currentText().trimmed();
+            const QSignalBlocker block(m_openAiModel);
+            m_openAiModel->clear();
+            m_openAiModel->addItems(models);
+            if (!current.isEmpty())
+                m_openAiModel->setCurrentText(current);
+            else if (!models.isEmpty())
+                m_openAiModel->setCurrentIndex(0);
+            m_refreshModels->setToolTip(tr("已获取 %1 个可用模型，点击可重新刷新").arg(models.size()));
+            if (interactive)
+                m_openAiModel->showPopup();
+        });
+    if (!m_modelsReply) {
+        m_refreshModels->setEnabled(true);
+        m_refreshModels->setText(tr("刷新"));
+    }
+}
+
+void SettingsDialog::switchApiKeyForUrl(const QString& url)
+{
+    const QString nextSecret = OpenAiEngine::apiKeySecretFor(url);
+    if (nextSecret == m_currentKeySecret)
+        return;
+    // 暂存当前服务商输入框里的 Key，再切换到目标服务商已保存的 Key
+    m_pendingKeys.insert(m_currentKeySecret, m_openAiKey->text().trimmed());
+    m_currentKeySecret = nextSecret;
+    QString key;
+    if (m_pendingKeys.contains(nextSecret)) {
+        key = m_pendingKeys.value(nextSecret);
+    } else if (m_loadedKeys.contains(nextSecret)) {
+        key = m_loadedKeys.value(nextSecret);
+    } else {
+        key = OpenAiEngine::readApiKeyFor(url, false);
+        m_loadedKeys.insert(nextSecret, key);
+    }
+    const QSignalBlocker block(m_openAiKey);
+    m_openAiKey->setText(key);
+}
+
 void SettingsDialog::saveSecrets() const
 {
-    const QString key = m_openAiKey->text().trimmed();
-    if (key != m_savedKey && !writeSecret(OpenAiEngine::apiKeySecret(), key))
-        QMessageBox::warning(const_cast<SettingsDialog*>(this), tr("保存失败"),
-                             tr("无法将 API Key 写入%1。").arg(secretStoreName()));
+    QMap<QString, QString> toSave = m_pendingKeys;
+    toSave.insert(m_currentKeySecret, m_openAiKey->text().trimmed());
+    for (auto it = toSave.cbegin(); it != toSave.cend(); ++it) {
+        const QString orig = m_loadedKeys.value(it.key());
+        if (it.value() != orig && !writeSecret(it.key(), it.value())) {
+            QMessageBox::warning(const_cast<SettingsDialog*>(this), tr("保存失败"),
+                                 tr("无法将 API Key 写入%1。").arg(secretStoreName()));
+            break;
+        }
+    }
 }
 
 AppSettings SettingsDialog::settings() const
@@ -313,7 +410,7 @@ AppSettings SettingsDialog::settings() const
     s.quickSaveDir = m_quickDir->text().trimmed();
     s.translateEngine = m_translateEngine->currentData().toString();
     s.openAiBaseUrl = m_openAiUrl->text().trimmed();
-    s.openAiModel = m_openAiModel->text().trimmed();
+    s.openAiModel = m_openAiModel->currentText().trimmed();
     return s;
 }
 
