@@ -199,7 +199,7 @@ QWidget* SettingsDialog::createTranslatePage()
     else
         m_translateEngine->addItem(tr("macOS 系统翻译（需要 macOS 26）"), QStringLiteral("system"));
 #endif
-    m_translateEngine->addItem(tr("大模型 API（OpenAI 兼容接口）"), QStringLiteral("openai"));
+    m_translateEngine->addItem(tr("大模型 API（OpenAI / Gemini）"), QStringLiteral("openai"));
     engineForm->addRow(tr("翻译引擎："), m_translateEngine);
     layout->addLayout(engineForm);
 
@@ -210,6 +210,7 @@ QWidget* SettingsDialog::createTranslatePage()
         QString name, url, model;
     };
     const QList<Preset> presets = {
+        {tr("Google Gemini"), QStringLiteral("https://generativelanguage.googleapis.com/v1beta"), QStringLiteral("gemini-2.5-flash")},
         {tr("DeepSeek"), QStringLiteral("https://api.deepseek.com"), QStringLiteral("deepseek-chat")},
         {tr("通义千问"), QStringLiteral("https://dashscope.aliyuncs.com/compatible-mode/v1"), QStringLiteral("qwen-plus")},
         {tr("本机 Ollama（离线）"), QStringLiteral("http://localhost:11434/v1"), QStringLiteral("qwen2.5:7b")},

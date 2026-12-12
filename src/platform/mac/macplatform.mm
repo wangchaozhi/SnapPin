@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QPointer>
 #include <QTimer>
 #include <QWidget>
@@ -27,32 +28,43 @@ NSWindow* nativeWindow(QWidget* w)
     return view.window;
 }
 
-void applyLayer(QWidget* w, FloatingLayer layer)
+void applyLayer(QWidget* w, FloatingLayer layer, bool allowActivate)
 {
     NSWindow* win = nativeWindow(w);
     if (!win)
         return;
     win.hidesOnDeactivate = NO;
-    // 跟随所有桌面空间，也能出现在其他程序的全屏空间里
+    if ([win isKindOfClass:[NSPanel class]]) {
+        auto* panel = static_cast<NSPanel*>(win);
+        panel.floatingPanel = YES;
+        panel.hidesOnDeactivate = NO;
+    }
+    // 跟随所有桌面空间，也能出现在其他程序的全屏空间和台前调度（Stage Manager）之上
     // （Qt 给 Tool 窗口设的 MoveToActiveSpace 与 CanJoinAllSpaces 互斥，同时设置会抛异常）
     win.collectionBehavior = (win.collectionBehavior & ~NSWindowCollectionBehaviorMoveToActiveSpace)
-                             | NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+                             | NSWindowCollectionBehaviorCanJoinAllSpaces
+                             | NSWindowCollectionBehaviorFullScreenAuxiliary
+                             | NSWindowCollectionBehaviorIgnoresCycle;
     if (layer == FloatingLayer::Pin) {
-        win.level = NSFloatingWindowLevel;
+        // 高于普通窗口、悬浮工具窗、Dock 和菜单栏，但低于截图遮罩与右键弹出菜单
+        win.level = NSStatusWindowLevel;
+        if (w->isVisible())
+            [win orderFrontRegardless];
         return;
     }
-    // 高于菜单栏、Dock，低于弹出菜单（工具栏的下拉菜单仍能显示在遮罩之上）
-    win.level = NSStatusWindowLevel + 1;
-    win.collectionBehavior |= NSWindowCollectionBehaviorIgnoresCycle;
+    // 截图遮罩 / 长截图面板与边框：高于菜单栏、贴图和绝大多数悬浮窗，略低于弹出菜单（下拉/右键菜单仍在之上）
+    win.level = NSPopUpMenuWindowLevel - 1;
     const bool takesFocus = !w->testAttribute(Qt::WA_ShowWithoutActivating)
                             && !(w->windowFlags() & Qt::WindowDoesNotAcceptFocus);
-    if (takesFocus) {
+    if (allowActivate && takesFocus) {
         // 快捷键触发时前台是别的程序，不切过来遮罩收不到键盘输入
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
         [NSApp activateIgnoringOtherApps:YES];
 #pragma clang diagnostic pop
         [win makeKeyAndOrderFront:nil];
+    } else if (w->isVisible()) {
+        [win orderFrontRegardless];
     }
 }
 
@@ -60,25 +72,36 @@ class FloatingFilter : public QObject {
 public:
     FloatingFilter(QWidget* w, FloatingLayer layer)
         : QObject(w)
+        , m_widget(w)
         , m_layer(layer)
     {
+        // 切到其他应用时（如点击别的窗口、切换桌面空间），重新确认顶层级别，避免 Qt / 系统把置顶窗压下去
+        connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState) {
+            if (m_widget && m_widget->isVisible())
+                applyLayer(m_widget, m_layer, false);
+        });
     }
 
     bool eventFilter(QObject* obj, QEvent* e) override
     {
-        if (e->type() == QEvent::Show) {
+        const auto type = e->type();
+        if (type == QEvent::Show || type == QEvent::WinIdChange || type == QEvent::WindowDeactivate) {
             auto* w = static_cast<QWidget*>(obj);
-            applyLayer(w, m_layer);
-            // Qt 在原生窗口真正显示时可能重设层级，事件循环回来后再设一次（若期间已隐藏则不再拉起）
-            QTimer::singleShot(0, w, [w, layer = m_layer] {
-                if (w->isVisible())
-                    applyLayer(w, layer);
-            });
+            const bool allowActivate = (type == QEvent::Show);
+            applyLayer(w, m_layer, allowActivate);
+            if (type == QEvent::Show) {
+                // Qt 在原生窗口真正显示时可能重设层级，事件循环回来后再设一次（若期间已隐藏则不再拉起）
+                QTimer::singleShot(0, this, [this] {
+                    if (m_widget && m_widget->isVisible())
+                        applyLayer(m_widget, m_layer, true);
+                });
+            }
         }
         return false;
     }
 
 private:
+    QPointer<QWidget> m_widget;
     FloatingLayer m_layer;
 };
 

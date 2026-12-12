@@ -55,6 +55,17 @@ int main()
 
     expect("parse plain", parseTranslationArray(QStringLiteral("[\"a\",\"b\"]"), 2).join(u'|'), QStringLiteral("a|b"));
     expect("parse fenced", parseTranslationArray(QStringLiteral("```json\n[\"你好\"]\n```"), 1).join(u'|'), QStringLiteral("你好"));
+    expect("parse think block",
+           parseTranslationArray(QStringLiteral("<think>note [1]</think>\n[\"你好\",\"世界\"]"), 2).join(u'|'),
+           QStringLiteral("你好|世界"));
+    expect("parse numeric element", parseTranslationArray(QStringLiteral("[\"版本\", 2026]"), 2).join(u'|'),
+           QStringLiteral("版本|2026"));
+    expect("parse wrapped object",
+           parseTranslationArray(QStringLiteral("{\"translations\":[\"一\",\"二\"]}"), 2).join(u'|'),
+           QStringLiteral("一|二"));
+    expect("parse indexed object",
+           parseTranslationArray(QStringLiteral("{\"0\":\"甲\",\"1\":\"乙\"}"), 2).join(u'|'),
+           QStringLiteral("甲|乙"));
     expect("parse wrong count", parseTranslationArray(QStringLiteral("[\"a\"]"), 2).join(u'|'), QString());
     expect("parse garbage", parseTranslationArray(QStringLiteral("sorry"), 1).join(u'|'), QString());
 
