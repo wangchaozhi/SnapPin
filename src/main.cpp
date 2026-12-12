@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QNetworkProxyFactory>
 #include <QThread>
 #include <QTimer>
 
@@ -33,6 +34,7 @@ int main(int argc, char* argv[])
     QApplication::setOrganizationName(QStringLiteral("SnapPin"));
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
     QApplication::setQuitOnLastWindowClosed(false); // 托盘常驻
+    QNetworkProxyFactory::setUseSystemConfiguration(true); // 跟随系统代理（v2rayN / Clash 等）
 
     // 命令行可以指定动作（如 SnapPin pin_clipboard），用于在系统设置里绑定快捷键（Wayland 下只能这样）
     QString action;

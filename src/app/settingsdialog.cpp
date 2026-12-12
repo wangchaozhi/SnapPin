@@ -213,7 +213,7 @@ QWidget* SettingsDialog::createTranslatePage()
         QString name, url, model;
     };
     const QList<Preset> presets = {
-        {tr("Google Gemini"), QStringLiteral("https://generativelanguage.googleapis.com/v1beta"), QStringLiteral("gemini-2.5-flash")},
+        {tr("Google Gemini"), QStringLiteral("https://generativelanguage.googleapis.com/v1beta"), QStringLiteral("gemini-3.5-flash-lite")},
         {tr("DeepSeek"), QStringLiteral("https://api.deepseek.com"), QStringLiteral("deepseek-chat")},
         {tr("通义千问"), QStringLiteral("https://dashscope.aliyuncs.com/compatible-mode/v1"), QStringLiteral("qwen-plus")},
         {tr("本机 Ollama（离线）"), QStringLiteral("http://localhost:11434/v1"), QStringLiteral("qwen2.5:7b")},
@@ -279,7 +279,7 @@ QWidget* SettingsDialog::createTranslatePage()
     form->addRow(tr("接口地址："), m_openAiUrl);
     form->addRow(tr("模型："), modelRow);
     form->addRow(tr("API Key："), keyRow);
-    auto* keyHint = new QLabel(tr("每个服务商的 API Key 独立保存在%1，切换服务时自动切换，不会写进设置文件。").arg(secretStoreName()),
+    auto* keyHint = new QLabel(tr("每个服务商的 API Key 独立保存在%1，切换服务时自动切换。").arg(secretStoreName()),
                                online);
     keyHint->setWordWrap(true);
     keyHint->setStyleSheet(QStringLiteral("color:gray;"));

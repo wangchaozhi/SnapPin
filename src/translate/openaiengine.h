@@ -3,6 +3,7 @@
 #include "translationengine.h"
 
 #include <QNetworkReply>
+#include <QPointer>
 #include <functional>
 
 class QNetworkAccessManager;
@@ -21,6 +22,7 @@ public:
     QString remoteHost() const override;
     QString setupError() const override;
     void translate(const QStringList& texts, const QString& target, Callback onDone) override;
+    void translate(const QStringList& texts, const QString& target, QObject* context, Callback onDone) override;
 
     // 从当前接口获取可用模型列表（支持 OpenAI 兼容 /models 与 Gemini 原生 /models）
     static QNetworkReply* fetchModels(QNetworkAccessManager* net, const QString& baseUrl, const QString& apiKey,
@@ -34,7 +36,8 @@ public:
 
 private:
     bool isGeminiNative() const;
-    void sendRequest(const QStringList& texts, const QString& target, const QString& apiKey, int attempt, Callback onDone);
+    void sendRequest(const QStringList& texts, const QString& target, const QString& apiKey, int attempt,
+                     bool allowDisableThinking, QPointer<QObject> context, bool hasContext, Callback onDone);
 
     QNetworkAccessManager* m_net;
     QString m_baseUrl;

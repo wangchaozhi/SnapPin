@@ -135,7 +135,7 @@ void Translator::translate(const QStringList& texts, const QString& target, QWid
         result.error = tr("翻译设置已更改，请重试");
         onDone(result);
     });
-    engine->translate(texts, lang, [guard, onDone, result, settled, cancelConn](const QStringList& out, const QString& error) mutable {
+    engine->translate(texts, lang, context, [guard, onDone, result, settled, cancelConn](const QStringList& out, const QString& error) mutable {
         QObject::disconnect(cancelConn);
         if (*settled || !guard)
             return;
