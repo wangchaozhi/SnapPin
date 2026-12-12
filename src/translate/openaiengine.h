@@ -4,7 +4,8 @@
 
 class QNetworkAccessManager;
 
-// OpenAI 兼容的 Chat Completions 接口：DeepSeek、通义千问、Kimi、OpenAI，以及本机的 Ollama 等
+// 大模型翻译接口：同时支持 OpenAI 兼容接口（DeepSeek、通义千问、OpenAI、本机 Ollama 等）
+// 与 Google Gemini 原生 API（按接口地址自动识别）
 class OpenAiEngine : public TranslationEngine {
     Q_OBJECT
 public:
@@ -21,6 +22,9 @@ public:
     static QString apiKeySecret() { return QStringLiteral("openai_api_key"); } // 存在系统钥匙串里的名字
 
 private:
+    bool isGeminiNative() const;
+    void sendRequest(const QStringList& texts, const QString& target, const QString& apiKey, int attempt, Callback onDone);
+
     QNetworkAccessManager* m_net;
     QString m_baseUrl;
     QString m_model;

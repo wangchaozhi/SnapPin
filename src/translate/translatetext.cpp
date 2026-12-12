@@ -2,8 +2,10 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QMap>
 #include <QObject>
+#include <QRegularExpression>
 #include <algorithm>
 #include <numeric>
 
@@ -184,23 +186,119 @@ QList<TextBlock> groupTextBlocks(const QList<OcrFragment>& input)
     return blocks;
 }
 
+namespace {
+
+QString jsonScalarToString(const QJsonValue& v, bool* ok)
+{
+    *ok = true;
+    if (v.isString())
+        return v.toString();
+    if (v.isDouble())
+        return QString::number(v.toDouble(), 'g', 15);
+    if (v.isBool())
+        return v.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+    if (v.isNull())
+        return QString();
+    *ok = false;
+    return QString();
+}
+
+QStringList extractFromJson(const QJsonDocument& doc, int expected)
+{
+    auto fromArray = [expected](const QJsonArray& array) -> QStringList {
+        if (array.size() != expected)
+            return {};
+        QStringList out;
+        out.reserve(array.size());
+        for (const QJsonValue& v : array) {
+            bool ok = false;
+            const QString s = jsonScalarToString(v, &ok);
+            if (!ok)
+                return {};
+            out << s;
+        }
+        return out;
+    };
+    if (doc.isArray())
+        return fromArray(doc.array());
+    if (doc.isObject()) {
+        const QJsonObject obj = doc.object();
+        // 支持模型把数组包在对象里（如 {"translations": [...]}）
+        for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
+            if (it.value().isArray()) {
+                QStringList out = fromArray(it.value().toArray());
+                if (!out.isEmpty())
+                    return out;
+            }
+        }
+        // 支持按索引返回的对象（{"0": "...", "1": "..."}）
+        if (expected > 0 && obj.size() >= expected) {
+            QStringList out;
+            out.reserve(expected);
+            bool allPresent = true;
+            for (int i = 0; i < expected; ++i) {
+                const QString key = QString::number(i);
+                if (!obj.contains(key)) {
+                    allPresent = false;
+                    break;
+                }
+                bool ok = false;
+                const QString s = jsonScalarToString(obj.value(key), &ok);
+                if (!ok) {
+                    allPresent = false;
+                    break;
+                }
+                out << s;
+            }
+            if (allPresent)
+                return out;
+        }
+    }
+    return {};
+}
+
+} // namespace
+
 QStringList parseTranslationArray(const QString& reply, int expected)
 {
-    const qsizetype begin = reply.indexOf(QLatin1Char('['));
-    const qsizetype end = reply.lastIndexOf(QLatin1Char(']'));
-    if (begin < 0 || end <= begin)
+    if (expected <= 0)
         return {};
-    const QJsonDocument doc = QJsonDocument::fromJson(reply.mid(begin, end - begin + 1).toUtf8());
-    if (!doc.isArray())
-        return {};
-    const QJsonArray array = doc.array();
-    if (array.size() != expected)
-        return {};
-    QStringList out;
-    for (const QJsonValue& v : array) {
-        if (!v.isString())
-            return {};
-        out << v.toString();
+    // 去掉推理模型可能输出的 <think>...</think> 思考段，避免里面的方括号干扰 JSON 提取
+    QString cleaned = reply;
+    static const QRegularExpression kThinkRe(QStringLiteral("<think>[\\s\\S]*?</think>"),
+                                             QRegularExpression::CaseInsensitiveOption);
+    cleaned.remove(kThinkRe);
+    cleaned = cleaned.trimmed();
+
+    // 1. 优先尝试 markdown 代码块（```json ... ```）里的内容
+    static const QRegularExpression kFenceRe(QStringLiteral("```(?:json)?\\s*([\\s\\S]*?)```"),
+                                             QRegularExpression::CaseInsensitiveOption);
+    QRegularExpressionMatchIterator it = kFenceRe.globalMatch(cleaned);
+    while (it.hasNext()) {
+        const QString block = it.next().captured(1).trimmed();
+        const QJsonDocument doc = QJsonDocument::fromJson(block.toUtf8());
+        if (QStringList out = extractFromJson(doc, expected); !out.isEmpty())
+            return out;
     }
-    return out;
+
+    // 2. 直接解析整段文本
+    if (QStringList out = extractFromJson(QJsonDocument::fromJson(cleaned.toUtf8()), expected); !out.isEmpty())
+        return out;
+
+    // 3. 提取最外层 [...] 或 {...}
+    const qsizetype arrBegin = cleaned.indexOf(QLatin1Char('['));
+    const qsizetype arrEnd = cleaned.lastIndexOf(QLatin1Char(']'));
+    if (arrBegin >= 0 && arrEnd > arrBegin) {
+        const QJsonDocument doc = QJsonDocument::fromJson(cleaned.mid(arrBegin, arrEnd - arrBegin + 1).toUtf8());
+        if (QStringList out = extractFromJson(doc, expected); !out.isEmpty())
+            return out;
+    }
+    const qsizetype objBegin = cleaned.indexOf(QLatin1Char('{'));
+    const qsizetype objEnd = cleaned.lastIndexOf(QLatin1Char('}'));
+    if (objBegin >= 0 && objEnd > objBegin) {
+        const QJsonDocument doc = QJsonDocument::fromJson(cleaned.mid(objBegin, objEnd - objBegin + 1).toUtf8());
+        if (QStringList out = extractFromJson(doc, expected); !out.isEmpty())
+            return out;
+    }
+    return {};
 }
