@@ -62,6 +62,7 @@ private:
     TextRecognizer* m_ocr;
     Translator* m_translator;
     Updater* m_updater;
+    QTimer* m_firstUpdateTimer;
     QTimer* m_updateTimer;
     QSystemTrayIcon* m_tray = nullptr;
     std::unique_ptr<QMenu> m_trayMenu;

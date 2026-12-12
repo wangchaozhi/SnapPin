@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QMessageBox>
 #include <QNetworkReply>
+#include <QPointer>
 #include <QProcess>
 #include <QProgressDialog>
 #include <QPushButton>
@@ -18,6 +19,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
+#include <memory>
 
 namespace {
 
@@ -48,7 +50,24 @@ QNetworkRequest apiRequest(const QUrl& url)
 
 QString updateDir()
 {
-    return QDir::temp().filePath(QStringLiteral("SnapPin-update"));
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    return QDir(base.isEmpty() ? QDir::tempPath() : base).filePath(QStringLiteral("update"));
+}
+
+bool ensurePrivateUpdateDir()
+{
+    const QString dir = updateDir();
+    if (!QDir().mkpath(dir))
+        return false;
+#ifndef Q_OS_WIN
+    QFile::setPermissions(dir, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+#endif
+    return true;
+}
+
+bool isHttpsUrl(const QUrl& url)
+{
+    return url.isValid() && url.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) == 0 && !url.host().isEmpty();
 }
 
 // 安装脚本写的结果，重启后读取并提示
@@ -123,6 +142,10 @@ const char* const kInstallScript = R"PS(param([int]$ProcessId, [string]$Zip, [st
 $log = Join-Path ([IO.Path]::GetDirectoryName($Zip)) 'update.log'
 try {
     Wait-Process -Id $ProcessId -Timeout 30 -ErrorAction SilentlyContinue
+    if (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) {
+        "failed $(Get-Date): old process did not exit" | Out-File $log -Encoding utf8
+        exit 1
+    }
     Start-Sleep -Milliseconds 300
     $staging = Join-Path ([IO.Path]::GetDirectoryName($Zip)) 'staging'
     if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
@@ -232,7 +255,6 @@ void Updater::check(bool interactive)
     QNetworkReply* reply = m_net.get(apiRequest(url));
     connect(reply, &QNetworkReply::finished, this, [this, reply, interactive] {
         reply->deleteLater();
-        m_busy = false;
         handleRelease(reply, interactive);
     });
 }
@@ -240,6 +262,7 @@ void Updater::check(bool interactive)
 void Updater::handleRelease(QNetworkReply* reply, bool interactive)
 {
     if (reply->error() != QNetworkReply::NoError) {
+        m_busy = false;
         if (interactive)
             emit notify(tr("检查更新失败"), reply->errorString());
         return;
@@ -254,11 +277,14 @@ void Updater::handleRelease(QNetworkReply* reply, bool interactive)
     const QString suffix = assetSuffix();
     for (const QJsonValue& v : obj.value(QStringLiteral("assets")).toArray()) {
         const QJsonObject a = v.toObject();
-        const QString name = a.value(QStringLiteral("name")).toString();
-        if (suffix.isEmpty() || !name.endsWith(suffix))
+        const QString name = QFileInfo(a.value(QStringLiteral("name")).toString()).fileName();
+        if (suffix.isEmpty() || name.isEmpty() || !name.endsWith(suffix))
+            continue;
+        const QUrl assetUrl(a.value(QStringLiteral("browser_download_url")).toString());
+        if (!isHttpsUrl(assetUrl))
             continue;
         info.assetName = name;
-        info.assetUrl = QUrl(a.value(QStringLiteral("browser_download_url")).toString());
+        info.assetUrl = assetUrl;
         info.assetSize = a.value(QStringLiteral("size")).toInteger();
         const QString digest = a.value(QStringLiteral("digest")).toString();
         if (digest.startsWith(QLatin1String("sha256:")))
@@ -267,12 +293,15 @@ void Updater::handleRelease(QNetworkReply* reply, bool interactive)
 
     const QVersionNumber current = QVersionNumber::fromString(QStringLiteral(APP_VERSION));
     if (info.version.isNull() || info.version <= current) {
+        m_busy = false;
         if (interactive)
             emit notify(tr("检查更新"), tr("当前已是最新版本（%1）").arg(current.toString()));
         return;
     }
-    if (!interactive && QSettings().value(QStringLiteral("update/skipVersion")).toString() == info.version.toString())
+    if (!interactive && QSettings().value(QStringLiteral("update/skipVersion")).toString() == info.version.toString()) {
+        m_busy = false;
         return;
+    }
     prompt(info);
 }
 
@@ -284,7 +313,7 @@ void Updater::prompt(const ReleaseInfo& info)
     box.setText(tr("发现新版本 %1（当前 %2）").arg(info.version.toString(), QStringLiteral(APP_VERSION)));
     if (!info.notes.isEmpty())
         box.setDetailedText(info.notes);
-    const bool selfInstall = canSelfInstall() && info.assetUrl.isValid();
+    const bool selfInstall = canSelfInstall() && isHttpsUrl(info.assetUrl);
     box.setInformativeText(selfInstall ? tr("下载后将自动安装并重启 SnapPin。")
                                        : tr("将打开发布页面，请手动下载安装。"));
     QPushButton* update = box.addButton(selfInstall ? tr("立即更新") : tr("打开发布页"), QMessageBox::AcceptRole);
@@ -295,21 +324,32 @@ void Updater::prompt(const ReleaseInfo& info)
     box.exec();
 
     if (box.clickedButton() == skip) {
+        m_busy = false;
         QSettings().setValue(QStringLiteral("update/skipVersion"), info.version.toString());
     } else if (box.clickedButton() == update) {
-        if (selfInstall)
+        if (selfInstall) {
             download(info);
-        else
-            QDesktopServices::openUrl(info.pageUrl);
+        } else {
+            m_busy = false;
+            if (isHttpsUrl(info.pageUrl))
+                QDesktopServices::openUrl(info.pageUrl);
+        }
+    } else {
+        m_busy = false;
     }
 }
 
 void Updater::download(const ReleaseInfo& info)
 {
-    QDir().mkpath(updateDir());
-    const QString path = QDir(updateDir()).filePath(info.assetName);
+    if (!ensurePrivateUpdateDir()) {
+        m_busy = false;
+        emit notify(tr("更新失败"), tr("无法创建临时更新目录"));
+        return;
+    }
+    const QString path = QDir(updateDir()).filePath(QFileInfo(info.assetName).fileName());
     auto* file = new QSaveFile(path, this);
     if (!file->open(QIODevice::WriteOnly)) {
+        m_busy = false;
         emit notify(tr("更新失败"), tr("无法写入临时文件：%1").arg(path));
         delete file;
         return;
@@ -321,32 +361,44 @@ void Updater::download(const ReleaseInfo& info)
     req.setTransferTimeout(0); // 大文件下载不设总超时
     QNetworkReply* reply = m_net.get(req);
 
-    auto* progress = new QProgressDialog(tr("正在下载 %1 ...").arg(info.assetName), tr("取消"), 0, 100);
+    QPointer<QProgressDialog> progress = new QProgressDialog(tr("正在下载 %1 ...").arg(info.assetName), tr("取消"), 0, 100);
     progress->setWindowTitle(tr("SnapPin 更新"));
     progress->setAttribute(Qt::WA_DeleteOnClose);
     progress->setMinimumDuration(0);
     progress->setValue(0);
     connect(progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
 
-    auto* hash = new QCryptographicHash(QCryptographicHash::Sha256);
-    connect(reply, &QNetworkReply::readyRead, this, [reply, file, hash] {
+    auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
+    auto writeFailed = std::make_shared<bool>(false);
+    connect(reply, &QNetworkReply::readyRead, this, [reply, file, hash, writeFailed] {
         const QByteArray data = reply->readAll();
         hash->addData(data);
-        file->write(data);
+        if (file->write(data) != data.size()) {
+            *writeFailed = true;
+            reply->abort();
+        }
     });
     connect(reply, &QNetworkReply::downloadProgress, progress, [progress, info](qint64 got, qint64 total) {
+        if (!progress)
+            return;
         if (total <= 0)
             total = info.assetSize;
         if (total > 0)
             progress->setValue(int(got * 100 / total));
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, file, hash, progress, info, path] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, file, hash, writeFailed, progress, info, path] {
         m_busy = false;
         reply->deleteLater();
         const QByteArray digest = hash->result().toHex();
-        delete hash;
-        progress->close();
+        if (progress)
+            progress->close();
 
+        if (*writeFailed) {
+            file->cancelWriting();
+            file->deleteLater();
+            emit notify(tr("更新失败"), tr("写入安装包失败，磁盘空间可能不足"));
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError) {
             file->cancelWriting();
             file->deleteLater();

@@ -63,39 +63,67 @@ public func snappinSystemTranslate(_ textsJson: UnsafePointer<CChar>, _ target: 
     }
     Task.detached {
         let targetLang = Locale.Language(identifier: targetId)
-        guard let source = detectLanguage(texts.joined(separator: "\n")) else {
-            reply(cb, ctx, json: nil, error: "无法判断原文的语言", code: 1)
-            return
-        }
-        // 原文已经是目标语言，不用翻译
-        if sameLanguage(source, targetLang) {
-            let out = try! JSONEncoder().encode(texts)
-            reply(cb, ctx, json: String(decoding: out, as: UTF8.self), error: nil, code: 0)
-            return
-        }
-        let status = await LanguageAvailability().status(from: source, to: targetLang)
-        switch status {
-        case .unsupported:
-            reply(cb, ctx, json: nil, error: "系统翻译不支持从 \(source.minimalIdentifier) 翻译到 \(targetId)", code: 1)
-            return
-        case .supported:
-            reply(cb, ctx, json: nil, error: "\(source.minimalIdentifier) \(targetId)", code: 2)
-            return
-        default:
-            break
-        }
-        do {
-            let session = TranslationSession(installedSource: source, target: targetLang)
-            // 批量翻译，按 clientIdentifier 对回原来的顺序
-            let requests = texts.enumerated().map {
-                TranslationSession.Request(sourceText: $0.element, clientIdentifier: String($0.offset))
-            }
-            var out = texts
-            for response in try await session.translations(from: requests) {
-                if let id = response.clientIdentifier, let i = Int(id), i < out.count {
-                    out[i] = keepLineBreaks(texts[i], response.targetText)
+        // 按段识别源语言，避免中英混排截图里因为主语言与目标语言相同而漏翻其他语言的段落
+        var byLang: [String: (Locale.Language, [Int])] = [:]
+        for (idx, text) in texts.enumerated() {
+            if let lang = detectLanguage(text), !sameLanguage(lang, targetLang) {
+                let key = lang.minimalIdentifier
+                if var entry = byLang[key] {
+                    entry.1.append(idx)
+                    byLang[key] = entry
+                } else {
+                    byLang[key] = (lang, [idx])
                 }
             }
+        }
+        if byLang.isEmpty {
+            // 退回到整段识别；若确实已经是目标语言则原样返回
+            if let whole = detectLanguage(texts.joined(separator: "\n")), !sameLanguage(whole, targetLang) {
+                byLang[whole.minimalIdentifier] = (whole, Array(texts.indices))
+            } else {
+                do {
+                    let out = try JSONEncoder().encode(texts)
+                    reply(cb, ctx, json: String(decoding: out, as: UTF8.self), error: nil, code: 0)
+                } catch {
+                    reply(cb, ctx, json: nil, error: error.localizedDescription, code: 1)
+                }
+                return
+            }
+        }
+
+        let availability = LanguageAvailability()
+        var out = texts
+        for (_, (source, indices)) in byLang {
+            let status = await availability.status(from: source, to: targetLang)
+            switch status {
+            case .unsupported:
+                if byLang.count == 1 {
+                    reply(cb, ctx, json: nil, error: "系统翻译不支持从 \(source.minimalIdentifier) 翻译到 \(targetId)", code: 1)
+                    return
+                }
+                continue
+            case .supported:
+                reply(cb, ctx, json: nil, error: "\(source.minimalIdentifier) \(targetId)", code: 2)
+                return
+            default:
+                break
+            }
+            do {
+                let session = TranslationSession(installedSource: source, target: targetLang)
+                let requests = indices.map {
+                    TranslationSession.Request(sourceText: texts[$0], clientIdentifier: String($0))
+                }
+                for response in try await session.translations(from: requests) {
+                    if let id = response.clientIdentifier, let i = Int(id), i < out.count {
+                        out[i] = keepLineBreaks(texts[i], response.targetText)
+                    }
+                }
+            } catch {
+                reply(cb, ctx, json: nil, error: error.localizedDescription, code: 1)
+                return
+            }
+        }
+        do {
             let json = try JSONEncoder().encode(out)
             reply(cb, ctx, json: String(decoding: json, as: UTF8.self), error: nil, code: 0)
         } catch {
@@ -144,9 +172,12 @@ public func snappinSystemPrepare(_ source: UnsafePointer<CChar>, _ target: Unsaf
     window.title = "SnapPin"
     window.isReleasedWhenClosed = false
     window.level = .floating
+    var fired = false
     let view = PrepareView(source: Locale.Language(identifier: String(cString: source)),
                            target: Locale.Language(identifier: String(cString: target))) { error in
         DispatchQueue.main.async {
+            guard !fired else { return }
+            fired = true
             window.close()
             prepareWindows.removeAll { $0 === window }
             if let error = error {

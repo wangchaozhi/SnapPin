@@ -50,7 +50,7 @@ QImage PortalScreenCapturer::requestDesktop()
     const QDBusMessage reply = bus.call(call);
     if (reply.type() == QDBusMessage::ErrorMessage) {
         m_waiting = false;
-    } else {
+    } else if (m_waiting) { // Response 信号可能在 bus.call() 期间已到达，无需再进事件循环空等 60 秒
         QEventLoop loop;
         QTimer timeout;
         timeout.setSingleShot(true);
@@ -97,6 +97,8 @@ QPixmap PortalScreenCapturer::grab(QScreen* screen)
 
     // portal 的整桌面图按逻辑布局排列，按比例换算出该屏的区域
     const QRect desk = virtualDesktop();
+    if (desk.isEmpty())
+        return screen->grabWindow(0);
     const qreal sx = qreal(m_desktop.width()) / desk.width();
     const qreal sy = qreal(m_desktop.height()) / desk.height();
     const QRect g = screen->geometry().translated(-desk.topLeft());

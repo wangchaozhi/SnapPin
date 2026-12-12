@@ -45,6 +45,8 @@ bool intercepts(CGPoint pt)
 CGPoint cursorPos()
 {
     CGEventRef e = CGEventCreate(nullptr);
+    if (!e)
+        return CGPointZero;
     const CGPoint pt = CGEventGetLocation(e);
     CFRelease(e);
     return pt;
@@ -71,7 +73,8 @@ CGEventRef onEvent(CGEventTapProxy, CGEventType type, CGEventRef event, void*)
     int px = int(CGEventGetIntegerValueField(event, kCGScrollWheelEventPointDeltaAxis1));
     if (px == 0)
         px = int(CGEventGetIntegerValueField(event, kCGScrollWheelEventDeltaAxis1)) * 10;
-    addPending(px * kUnitsPerPixel);
+    if (px != 0)
+        addPending(px * kUnitsPerPixel);
     return nullptr; // 吞掉（包括惯性滚动），由截图会话按节奏重放
 }
 
@@ -138,13 +141,16 @@ bool MacWheelThrottle::start(QScreen* screen, const QRect& localPhysRect)
             ready.set_value(nullptr);
             return;
         }
+        CFRunLoopRef rl = CFRunLoopGetCurrent();
         CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(nullptr, g_tap, 0);
-        CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
+        CFRunLoopAddSource(rl, source, kCFRunLoopCommonModes);
         CGEventTapEnable(g_tap, true);
-        ready.set_value(CFRunLoopGetCurrent());
+        // 在 RunLoop 真正进入循环后再通知主线程，避免 stop() 在 CFRunLoopRun() 之前调用 CFRunLoopStop() 导致死锁
+        CFRunLoopPerformBlock(rl, kCFRunLoopCommonModes, ^{ ready.set_value(rl); });
+        CFRunLoopWakeUp(rl);
         CFRunLoopRun();
         CGEventTapEnable(g_tap, false);
-        CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
+        CFRunLoopRemoveSource(rl, source, kCFRunLoopCommonModes);
         CFRelease(source);
         CFRelease(g_tap);
         g_tap = nullptr;

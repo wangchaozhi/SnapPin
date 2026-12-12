@@ -4,6 +4,7 @@
 
 #include <QFrame>
 #include <QHash>
+#include <QPointer>
 
 class ColorPalette;
 class QToolButton;
@@ -13,6 +14,7 @@ class EditorToolbar : public QFrame {
     Q_OBJECT
 public:
     EditorToolbar(QUndoStack* undo, QWidget* parent);
+    ~EditorToolbar() override;
 
     void setCurrentTool(ToolType type);
     Style style() const { return m_style; }
@@ -41,6 +43,6 @@ private:
     QHash<ToolType, QToolButton*> m_toolButtons;
     QToolButton* m_colorButton = nullptr;
     QToolButton* m_fillButton = nullptr;
-    ColorPalette* m_palette = nullptr;
+    QPointer<ColorPalette> m_palette;
     Style m_style;
 };

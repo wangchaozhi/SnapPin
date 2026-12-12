@@ -4,6 +4,7 @@
 
 #include <QHash>
 #include <QRect>
+#include <QSet>
 #include <thread>
 
 // macOS 坐标约定：CoreGraphics 的全局坐标以主屏左上角为原点、单位为点，与 Qt 的全局逻辑坐标一致
@@ -21,22 +22,10 @@ private:
     Impl* d;
 };
 
-// 窗口级用 CGWindowList，控件级用辅助功能（Accessibility）API，后者需要“辅助功能”权限
+// 窗口级用 CGWindowList（窗口内元素由 ImageRegionDetector 按截图像素识别）
 class MacWindowFinder : public IWindowFinder {
 public:
     QList<DetectedWindow> windowsOnScreen(QScreen* screen) override;
-    void requestElements(QObject* context, ElementsCallback onReady) override;
-    void setElementDetection(bool enabled) override { m_elementDetection = enabled; }
-
-    struct TopLevel {
-        unsigned windowId = 0;
-        int pid = 0;
-        QRect rect; // 全局逻辑坐标
-    };
-
-private:
-    QList<TopLevel> m_topLevels; // 最近一次枚举的顶层窗口，下标即 group
-    bool m_elementDetection = true;
 };
 
 // Carbon RegisterEventHotKey：不需要任何权限
@@ -80,3 +69,6 @@ private:
 
 // 辅助功能权限：prompt 为 true 时，未授权会弹出系统提示（每次进程只弹一次）
 bool macAccessibilityTrusted(bool prompt);
+// 截屏时要排除的本进程窗口 ID（CGWindowID）及版本号，供 ScreenCaptureKit 过滤使用
+QSet<quint32> macExcludedCaptureWindowIds();
+quint64 macExcludedCaptureRevision();

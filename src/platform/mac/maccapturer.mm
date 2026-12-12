@@ -47,11 +47,13 @@ QImage toImage(CGImageRef cg)
 struct MacScreenCapturer::Impl {
     SCShareableContent* content = nil;
     qint64 fetchedAt = 0;
+    quint64 excludedRev = 0;
 
     SCDisplay* display(CGDirectDisplayID id, bool refresh)
     {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
-        if (refresh || !content || now - fetchedAt > kContentTtlMs) {
+        const quint64 rev = macExcludedCaptureRevision();
+        if (refresh || !content || now - fetchedAt > kContentTtlMs || rev != excludedRev) {
             __block SCShareableContent* fetched = nil;
             dispatch_semaphore_t done = dispatch_semaphore_create(0);
             [SCShareableContent getShareableContentExcludingDesktopWindows:NO
@@ -64,6 +66,7 @@ struct MacScreenCapturer::Impl {
                 return nil;
             content = fetched;
             fetchedAt = now;
+            excludedRev = rev;
         }
         for (SCDisplay* d in content.displays) {
             if (d.displayID == id)
@@ -74,8 +77,16 @@ struct MacScreenCapturer::Impl {
 
     QImage capture(SCDisplay* display, const QSize& pixelSize)
     {
-        // 不排除任何窗口：贴图也要截进去；截图遮罩此时还没显示
-        SCContentFilter* filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
+        // 默认不排除任何窗口（贴图也要截进去）；只排除标记为截屏不可见的窗口（如长截图控制面板与边框）
+        const QSet<quint32> excludedIds = macExcludedCaptureWindowIds();
+        NSMutableArray<SCWindow*>* excluded = [NSMutableArray array];
+        if (!excludedIds.isEmpty() && content) {
+            for (SCWindow* w in content.windows) {
+                if (excludedIds.contains(quint32(w.windowID)))
+                    [excluded addObject:w];
+            }
+        }
+        SCContentFilter* filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:excluded];
         SCStreamConfiguration* config = [[SCStreamConfiguration alloc] init];
         config.width = size_t(pixelSize.width());
         config.height = size_t(pixelSize.height());

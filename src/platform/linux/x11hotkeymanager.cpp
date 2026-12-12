@@ -133,6 +133,7 @@ bool X11HotkeyManager::nativeEventFilter(const QByteArray& eventType, void* mess
     const auto it = m_ids.constFind(grabKey(key->detail, key->state & kRelevantMods));
     if (it == m_ids.cend())
         return false;
-    emit activated(*it);
+    const QString actionId = *it;
+    emit activated(actionId);
     return true;
 }

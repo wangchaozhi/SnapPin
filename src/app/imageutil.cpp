@@ -67,10 +67,18 @@ bool saveImageInteractive(const QImage& image, QWidget* parent)
     const QString jpg = QObject::tr("JPEG 图片 (*.jpg *.jpeg)");
     const QString bmp = QObject::tr("BMP 图片 (*.bmp)");
     QString selected = format == QLatin1String("jpg") ? jpg : png;
-    const QString path = QFileDialog::getSaveFileName(parent, QObject::tr("保存图片"), QDir(lastDir).filePath(name),
-                                                      QStringList{png, jpg, bmp}.join(QStringLiteral(";;")), &selected);
+    QString path = QFileDialog::getSaveFileName(parent, QObject::tr("保存图片"), QDir(lastDir).filePath(name),
+                                                QStringList{png, jpg, bmp}.join(QStringLiteral(";;")), &selected);
     if (path.isEmpty())
         return false;
+    if (QFileInfo(path).suffix().isEmpty()) {
+        if (selected == jpg)
+            path += QStringLiteral(".jpg");
+        else if (selected == bmp)
+            path += QStringLiteral(".bmp");
+        else
+            path += QStringLiteral(".png");
+    }
     settings.setValue(QStringLiteral("save/lastDir"), QFileInfo(path).absolutePath());
 
     if (!writeImage(image, path)) {
@@ -104,12 +112,16 @@ QString quickSaveImage(const QImage& image)
 QImage renderTextImage(const QString& text, qreal dpr)
 {
     constexpr int kMaxWidth = 600;
+    constexpr int kMaxHeight = 4000;
     constexpr int kPadding = 12;
+    constexpr qsizetype kMaxChars = 20000;
 
+    const QString clipped = text.size() > kMaxChars ? text.left(kMaxChars) + QStringLiteral("\n…") : text;
     QFont font = QApplication::font();
     font.setPixelSize(15);
     const QFontMetrics fm(font);
-    const QRect bounds = fm.boundingRect(QRect(0, 0, kMaxWidth, 100000), Qt::TextWordWrap | Qt::TextExpandTabs, text);
+    QRect bounds = fm.boundingRect(QRect(0, 0, kMaxWidth, kMaxHeight), Qt::TextWordWrap | Qt::TextExpandTabs, clipped);
+    bounds.setHeight(qMin(bounds.height(), kMaxHeight));
 
     const QSize logical = bounds.size() + QSize(kPadding * 2, kPadding * 2);
     QImage img((QSizeF(logical) * dpr).toSize(), QImage::Format_ARGB32_Premultiplied);
@@ -120,6 +132,6 @@ QImage renderTextImage(const QString& text, qreal dpr)
     p.setRenderHint(QPainter::TextAntialiasing);
     p.setFont(font);
     p.setPen(QColor(30, 30, 30));
-    p.drawText(QRect(QPoint(kPadding, kPadding), bounds.size()), Qt::TextWordWrap | Qt::TextExpandTabs, text);
+    p.drawText(QRect(QPoint(kPadding, kPadding), bounds.size()), Qt::TextWordWrap | Qt::TextExpandTabs, clipped);
     return img;
 }

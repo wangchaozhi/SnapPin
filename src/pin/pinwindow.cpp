@@ -86,8 +86,10 @@ QRect PinWindow::imageRect() const
 
 void PinWindow::setScale(qreal scale, const QPoint& anchorGlobal)
 {
-    scale = qBound(0.1, scale, 8.0);
     const QSizeF base = QSizeF(m_view.size()) / m_view.devicePixelRatio();
+    const qreal maxSide = qMax<qreal>(1.0, qMax(base.width(), base.height()));
+    const qreal minScale = m_thumbnail ? qMin(0.1, kThumbnail / maxSide) : 0.1;
+    scale = qBound(minScale, scale, 8.0);
     const QSize imageSize = (base * scale).toSize().expandedTo(QSize(8, 8));
     if (!anchorGlobal.isNull()) {
         // 以光标为中心缩放：光标下的图像点保持不动
@@ -155,7 +157,8 @@ void PinWindow::paintEvent(QPaintEvent*)
         p.drawRoundedRect(QRectF(img).adjusted(-i + 0.5, -i + 0.5, i - 0.5, i - 0.5), i, i);
     }
 
-    p.setRenderHint(QPainter::SmoothPixmapTransform, !qFuzzyCompare(m_scale, 1.0));
+    const bool smooth = !qFuzzyCompare(m_scale, 1.0) || !qFuzzyCompare(m_view.devicePixelRatio(), devicePixelRatioF());
+    p.setRenderHint(QPainter::SmoothPixmapTransform, smooth);
     p.drawImage(img, m_view);
     p.setRenderHint(QPainter::Antialiasing, false);
     if (clickThrough()) // 鼠标穿透：虚线边框提示
@@ -221,13 +224,23 @@ void PinWindow::wheelEvent(QWheelEvent* e)
     const int delta = e->angleDelta().y();
     if (delta == 0)
         return;
+    // 触控板 / 高精度滚轮的细小增量累积到整格（120）再触发一次，避免一滑就缩放到极限
+    m_wheelAccum += delta;
+    const int steps = m_wheelAccum / 120;
+    if (steps == 0)
+        return;
+    m_wheelAccum -= steps * 120;
     if (e->modifiers() & Qt::ControlModifier) {
-        setWindowOpacity(qBound(0.2, windowOpacity() + (delta > 0 ? 0.1 : -0.1), 1.0));
+        setWindowOpacity(qBound(0.2, windowOpacity() + steps * 0.1, 1.0));
         showHint(tr("不透明度 %1%").arg(qRound(windowOpacity() * 100)));
         return;
     }
     m_thumbnail = false;
-    setScale(m_scale * (delta > 0 ? 1.1 : 1 / 1.1), e->globalPosition().toPoint());
+    qreal factor = 1.0;
+    const int n = qAbs(steps);
+    for (int i = 0; i < n; ++i)
+        factor *= (steps > 0 ? 1.1 : 1 / 1.1);
+    setScale(m_scale * factor, e->globalPosition().toPoint());
     showHint(QStringLiteral("%1%").arg(qRound(m_scale * 100)));
 }
 
@@ -320,8 +333,10 @@ void PinWindow::keyPressEvent(QKeyEvent* e)
         copyToClipboard();
     else if (ctrl && e->key() == Qt::Key_S)
         save();
-    else if (e->key() == Qt::Key_0 && !ctrl)
+    else if (e->key() == Qt::Key_0 && !ctrl) {
+        m_thumbnail = false;
         setScale(1.0, QPoint());
+    }
     else if (e->key() == Qt::Key_1 && !ctrl) // 与 Snipaste 一致：1/2 旋转，3/4 翻转
         rotate(-1);
     else if (e->key() == Qt::Key_2 && !ctrl)
@@ -355,7 +370,10 @@ void PinWindow::contextMenuEvent(QContextMenuEvent* e)
     menu.addSeparator();
     menu.addAction(tr("复制\tCtrl+C"), this, &PinWindow::copyToClipboard);
     menu.addAction(tr("另存为...\tCtrl+S"), this, &PinWindow::save);
-    menu.addAction(tr("原始大小\t0"), this, [this] { setScale(1.0, QPoint()); });
+    menu.addAction(tr("原始大小\t0"), this, [this] {
+        m_thumbnail = false;
+        setScale(1.0, QPoint());
+    });
     QMenu* transform = menu.addMenu(tr("旋转 / 翻转"));
     transform->addAction(tr("向左旋转\t1"), this, [this] { rotate(-1); });
     transform->addAction(tr("向右旋转\t2"), this, [this] { rotate(1); });

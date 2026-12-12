@@ -35,12 +35,19 @@ QString OpenAiEngine::name() const
 
 QString OpenAiEngine::remoteHost() const
 {
-    const QString host = QUrl(m_baseUrl).host();
+    const QUrl url(m_baseUrl);
+    const QString host = url.host();
+    if (host.isEmpty())
+        return QString();
     return isLocalHost(host) ? QString() : host;
 }
 
 QString OpenAiEngine::setupError() const
 {
+    const QUrl url(m_baseUrl);
+    const QString scheme = url.scheme().toLower();
+    if (!url.isValid() || (scheme != QLatin1String("http") && scheme != QLatin1String("https")) || url.host().isEmpty())
+        return tr("翻译服务的接口地址无效（需要以 http:// 或 https:// 开头），请在“设置 → 翻译”里检查");
     // 本机服务（Ollama）可以不要 Key
     if (!remoteHost().isEmpty() && readSecret(apiKeySecret()).trimmed().isEmpty())
         return tr("还没有填写翻译服务的 API Key，请在“设置 → 翻译”里填写");

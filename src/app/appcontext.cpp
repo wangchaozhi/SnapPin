@@ -45,6 +45,7 @@ AppContext::AppContext(QObject* parent)
     , m_ocr(new TextRecognizer(this))
     , m_translator(new Translator(this))
     , m_updater(new Updater(this))
+    , m_firstUpdateTimer(new QTimer(this))
     , m_updateTimer(new QTimer(this))
 {
     connect(m_pins, &PinManager::editRequested, this, &AppContext::editPin);
@@ -63,6 +64,9 @@ AppContext::AppContext(QObject* parent)
         if (m_tray)
             m_tray->showMessage(title, text, QSystemTrayIcon::Information, 4000);
     });
+    m_firstUpdateTimer->setSingleShot(true);
+    m_firstUpdateTimer->setInterval(kFirstUpdateCheckMs);
+    connect(m_firstUpdateTimer, &QTimer::timeout, this, [this] { m_updater->check(false); });
     m_updateTimer->setInterval(kUpdateIntervalMs);
     connect(m_updateTimer, &QTimer::timeout, this, [this] { m_updater->check(false); });
 }
@@ -166,6 +170,11 @@ void AppContext::rebuildTrayMenu()
             QAction* a = m_trayMenu->addAction(tr("开机自启"));
             a->setCheckable(true);
             a->setChecked(autostartEnabled());
+            // 用户可能在系统设置里改过登录项，每次展开托盘菜单时同步一下勾选状态
+            connect(m_trayMenu.get(), &QMenu::aboutToShow, a, [a] {
+                const QSignalBlocker block(a);
+                a->setChecked(autostartEnabled());
+            });
             connect(a, &QAction::toggled, this, [this, a](bool on) {
                 if (setAutostartEnabled(on))
                     return;
@@ -205,9 +214,10 @@ void AppContext::applySettings()
     QApplication::setWindowIcon(icon);
 
     if (m_settings.autoUpdate && !m_updateTimer->isActive()) {
-        QTimer::singleShot(kFirstUpdateCheckMs, m_updater, [this] { m_updater->check(false); });
+        m_firstUpdateTimer->start();
         m_updateTimer->start();
     } else if (!m_settings.autoUpdate) {
+        m_firstUpdateTimer->stop();
         m_updateTimer->stop();
     }
 }
@@ -297,7 +307,7 @@ void AppContext::startCapture(FinishAction copyAction)
 
 void AppContext::editPin(PinWindow* pin)
 {
-    if (m_session)
+    if (m_session || m_scrollSession || m_settingsOpen)
         return;
     const QImage image = pin->image();
     const QPoint pos = pin->imagePos();

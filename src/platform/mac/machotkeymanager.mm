@@ -99,6 +99,8 @@ void MacHotkeyManager::unregisterAll()
 void MacHotkeyManager::dispatch(quint32 id)
 {
     const auto it = m_ids.constFind(id);
-    if (it != m_ids.cend())
-        emit activated(*it);
+    if (it != m_ids.cend()) {
+        const QString actionId = *it;
+        emit activated(actionId);
+    }
 }

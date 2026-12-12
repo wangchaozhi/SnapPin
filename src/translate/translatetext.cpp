@@ -160,12 +160,27 @@ QList<TextBlock> groupTextBlocks(const QList<OcrFragment>& input)
         b.text = joinLines(assembleOcrText(g).split(QLatin1Char('\n')));
         blocks.append(b);
     }
-    // 从上到下、从左到右，翻译请求和结果的顺序稳定
+    // 从上到下、从左到右：先按 top 严格排序，再把大致同一行的段聚类后按 left 排，避免非传递比较器触发 UB
     std::sort(blocks.begin(), blocks.end(), [](const TextBlock& a, const TextBlock& b) {
-        if (qAbs(a.box.top() - b.box.top()) > qMin(a.lineHeight, b.lineHeight) / 2)
+        if (a.box.top() != b.box.top())
             return a.box.top() < b.box.top();
         return a.box.left() < b.box.left();
     });
+    for (qsizetype i = 0; i < blocks.size();) {
+        qsizetype j = i + 1;
+        qreal rowTop = blocks[i].box.top();
+        qreal minH = blocks[i].lineHeight;
+        while (j < blocks.size() && blocks[j].box.top() - rowTop <= qMin(minH, blocks[j].lineHeight) / 2) {
+            minH = qMin(minH, blocks[j].lineHeight);
+            ++j;
+        }
+        if (j - i > 1) {
+            std::sort(blocks.begin() + i, blocks.begin() + j, [](const TextBlock& a, const TextBlock& b) {
+                return a.box.left() < b.box.left();
+            });
+        }
+        i = j;
+    }
     return blocks;
 }
 

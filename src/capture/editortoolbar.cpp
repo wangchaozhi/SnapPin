@@ -165,12 +165,18 @@ void EditorToolbar::applyTheme()
     update();
 }
 
+EditorToolbar::~EditorToolbar()
+{
+    delete m_palette;
+}
+
 void EditorToolbar::moveToHost(QWidget* host)
 {
     if (host == parentWidget())
         return;
     const bool visible = isVisible();
-    m_palette->setHost(host);
+    if (m_palette)
+        m_palette->setHost(host);
     setParent(host); // setParent 会隐藏控件
     if (visible)
         show();
@@ -190,7 +196,8 @@ void EditorToolbar::setStyle(const Style& style)
 
 void EditorToolbar::hideEvent(QHideEvent* e)
 {
-    m_palette->hide();
+    if (m_palette)
+        m_palette->hide();
     QFrame::hideEvent(e);
 }
 

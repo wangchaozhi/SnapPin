@@ -468,6 +468,10 @@ void OcrWindow::replaceAll()
     edit.endEditBlock();
     updateMatches();
     m_matchLabel->setText(tr("已替换 %1 处").arg(count));
+    m_matchLabel->adjustSize();
+    m_matchLabel->move(m_findEdit->width() - m_matchLabel->width() - 6,
+                       (m_findEdit->height() - m_matchLabel->height()) / 2);
+    m_findEdit->setTextMargins(0, 0, m_matchLabel->width() + 4, 0);
 }
 
 void OcrWindow::updateMatches()

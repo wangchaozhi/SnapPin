@@ -89,13 +89,22 @@ bool ScrollStitcher::locate(const Rows& region, int from, int to, int& pos) cons
     to = qMin(to, bodyH - minOverlap);
 
     // 行的权重 = 1 / 出现次数：重复出现的行（同样的句子、列表项的边框）几乎不能说明位置，
-    // 独一无二的行才是有力证据。错位时只能对上重复行，得分会远低于正确位置
+    // 独一无二的行才是有力证据。错位时只能对上重复行，得分会远低于正确位置。
+    // 预先算成扁平数组，避免在内层 O(H*M) 循环里反复查 QHash
     QHash<size_t, int> occurrences;
+    const int bodyStart = qMax(0, from);
+    const int bodyEnd = qMin(bodyH, to + m);
+    occurrences.reserve(m + qMax(0, bodyEnd - bodyStart));
     for (const size_t h : region.hash)
         ++occurrences[h];
-    for (int y = qMax(0, from); y < qMin(bodyH, to + m); ++y)
+    for (int y = bodyStart; y < bodyEnd; ++y)
         ++occurrences[m_bodyRows.hash[size_t(y)]];
-    auto weight = [&](size_t h) { return 1.0 / occurrences.value(h, 1); };
+    std::vector<double> regionW(static_cast<size_t>(m));
+    for (int y = 0; y < m; ++y)
+        regionW[size_t(y)] = 1.0 / occurrences.value(region.hash[size_t(y)], 1);
+    std::vector<double> bodyW(static_cast<size_t>(qMax(0, bodyEnd - bodyStart)));
+    for (int y = bodyStart; y < bodyEnd; ++y)
+        bodyW[size_t(y - bodyStart)] = 1.0 / occurrences.value(m_bodyRows.hash[size_t(y)], 1);
 
     // 画面第 y 行对应 body 第 p+y 行。同分时取离当前位置最近的
     double bestScore = 0;
@@ -119,7 +128,7 @@ bool ScrollStitcher::locate(const Rows& region, int from, int to, int& pos) cons
                 continue;
             const size_t a = region.hash[size_t(y)];
             const size_t b = m_bodyRows.hash[size_t(p + y)];
-            const double w = (weight(a) + weight(b)) / 2;
+            const double w = (regionW[size_t(y)] + bodyW[size_t(p + y - bodyStart)]) * 0.5;
             ++informative;
             total += w;
             if (a == b) {

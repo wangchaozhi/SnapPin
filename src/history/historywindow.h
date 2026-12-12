@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QHash>
+#include <QIcon>
 #include <QWidget>
 
 class HistoryStore;
@@ -26,4 +28,6 @@ private:
 
     HistoryStore* m_store;
     QListWidget* m_list;
+    QHash<QString, QPair<QIcon, QSize>> m_thumbCache;
+    int m_reloadGen = 0;
 };

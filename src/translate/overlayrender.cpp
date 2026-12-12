@@ -28,16 +28,27 @@ QRgb medianColor(QList<QRgb> pixels)
     return qRgb(channel(qRed), channel(qGreen), channel(qBlue));
 }
 
-// 背景色：段落外框外面一圈像素的中位数（文字以外的大多数像素）
+inline QRgb pixelAt(const QImage& img, int x, int y)
+{
+    return reinterpret_cast<const QRgb*>(img.constScanLine(y))[x];
+}
+
+// 背景色：段落外框外面一圈像素的中位数（文字以外的大多数像素）；img 为 ARGB32/RGB32
 QRgb backgroundColor(const QImage& img, const QRect& box)
 {
     const QRect ring = box.adjusted(-2, -2, 2, 2).intersected(img.rect());
+    if (ring.isEmpty())
+        return qRgb(255, 255, 255);
     QList<QRgb> pixels;
+    pixels.reserve(2 * (ring.width() + ring.height()));
+    const auto* topRow = reinterpret_cast<const QRgb*>(img.constScanLine(ring.top()));
+    const auto* botRow = reinterpret_cast<const QRgb*>(img.constScanLine(ring.bottom()));
     for (int x = ring.left(); x <= ring.right(); ++x) {
-        pixels << img.pixel(x, ring.top()) << img.pixel(x, ring.bottom());
+        pixels << topRow[x] << botRow[x];
     }
     for (int y = ring.top() + 1; y < ring.bottom(); ++y) {
-        pixels << img.pixel(ring.left(), y) << img.pixel(ring.right(), y);
+        const auto* row = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+        pixels << row[ring.left()] << row[ring.right()];
     }
     return medianColor(pixels);
 }
@@ -50,8 +61,9 @@ QRgb textColor(const QImage& img, const QList<QRectF>& lines, QRgb bg)
         const QRect r = lf.toAlignedRect().intersected(img.rect());
         const int step = qMax(1, qMin(r.width(), r.height()) / 16);
         for (int y = r.top(); y <= r.bottom(); y += step) {
+            const auto* row = reinterpret_cast<const QRgb*>(img.constScanLine(y));
             for (int x = r.left(); x <= r.right(); x += step) {
-                const QRgb p = img.pixel(x, y);
+                const QRgb p = row[x];
                 const int d = colorDistance(p, bg);
                 if (d > 120)
                     far.append({d, p});
@@ -79,14 +91,15 @@ QRect eraseRect(const QImage& img, const QRect& box, QRgb bg)
         return r;
     auto foreignRow = [&](int y) {
         int far = 0;
+        const auto* row = reinterpret_cast<const QRgb*>(img.constScanLine(y));
         for (int x = r.left(); x <= r.right(); ++x)
-            far += colorDistance(img.pixel(x, y), bg) > 60;
+            far += colorDistance(row[x], bg) > 60;
         return far > r.width() * 6 / 10;
     };
     auto foreignCol = [&](int x) {
         int far = 0;
         for (int y = r.top(); y <= r.bottom(); ++y)
-            far += colorDistance(img.pixel(x, y), bg) > 60;
+            far += colorDistance(pixelAt(img, x, y), bg) > 60;
         return far > r.height() * 6 / 10;
     };
     int top = r.top(), bottom = r.bottom(), left = r.left(), right = r.right();
@@ -134,13 +147,14 @@ void layoutText(QTextLayout& layout, const QRectF& rect, Layout* out)
 bool centeredInContainer(const QImage& img, const QRectF& box, QRgb bg)
 {
     const int y = qBound(0, qRound(box.center().y()), img.height() - 1);
+    const auto* row = reinterpret_cast<const QRgb*>(img.constScanLine(y));
     const int limit = qRound(box.height() * 4);
     auto distanceToEdge = [&](int from, int step) {
         for (int d = 1; d <= limit; ++d) {
             const int x = from + d * step;
             if (x < 0 || x >= img.width())
                 return -1; // 到图片边缘还没碰到容器的边
-            if (colorDistance(img.pixel(x, y), bg) > 60)
+            if (colorDistance(row[x], bg) > 60)
                 return d;
         }
         return -1;
@@ -223,6 +237,9 @@ void drawBlockText(QPainter& p, const TextBlock& block, const QRectF& rect, cons
 
 QImage renderTranslatedImage(const QImage& image, const QList<TextBlock>& blocks, const QStringList& translations)
 {
+    const QImage src = image.format() == QImage::Format_RGB32 || image.format() == QImage::Format_ARGB32
+                           ? image
+                           : image.convertToFormat(QImage::Format_ARGB32);
     QImage out = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     const qreal dpr = image.devicePixelRatio();
     out.setDevicePixelRatio(1); // 文字框是像素坐标，直接按像素画
@@ -242,10 +259,10 @@ QImage renderTranslatedImage(const QImage& image, const QList<TextBlock>& blocks
         const QString text = translations[i].trimmed();
         if (text.isEmpty() || text == b.text.trimmed())
             continue;
-        const QRgb bg = backgroundColor(image, b.box.toAlignedRect());
-        p.fillRect(eraseRect(image, b.box.toAlignedRect().adjusted(-1, -1, 1, 1), bg), QColor(bg));
-        items.append({&b, text, QColor(textColor(image, b.lines, bg)),
-                      !isMultiLine(b) && centeredInContainer(image, b.box, bg)});
+        const QRgb bg = backgroundColor(src, b.box.toAlignedRect());
+        p.fillRect(eraseRect(src, b.box.toAlignedRect().adjusted(-1, -1, 1, 1), bg), QColor(bg));
+        items.append({&b, text, QColor(textColor(src, b.lines, bg)),
+                      !isMultiLine(b) && centeredInContainer(src, b.box, bg)});
     }
     for (const Item& item : std::as_const(items))
         drawBlockText(p, *item.block, layoutRect(*item.block, blocks, image.size()), item.text, item.fg, item.centered);

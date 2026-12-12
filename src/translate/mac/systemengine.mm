@@ -30,7 +30,12 @@ void onReply(void* ctx, const char* json, const char* error, int code)
             texts << v.toString();
     }
     const QString message = error ? QString::fromUtf8(error) : QString();
-    QMetaObject::invokeMethod(qApp, [p, texts, message, code] {
+    QCoreApplication* app = QCoreApplication::instance();
+    if (!app) {
+        delete p;
+        return;
+    }
+    QMetaObject::invokeMethod(app, [p, texts, message, code] {
         if (p->engine)
             p->done(texts, message, code);
         delete p;
@@ -58,7 +63,8 @@ void SystemEngine::run(const QStringList& texts, const QString& target, Callback
 {
     auto* p = new Pending;
     p->engine = this;
-    p->done = [this, texts, target, onDone, mayPrepare](const QStringList& out, const QString& error, int code) {
+    QPointer<SystemEngine> self(this);
+    p->done = [self, texts, target, onDone, mayPrepare](const QStringList& out, const QString& error, int code) {
         if (code != 2) {
             onDone(out, error);
             return;
@@ -76,17 +82,22 @@ void SystemEngine::run(const QStringList& texts, const QString& target, Callback
                "现在下载吗？也可以在“系统设置 → 通用 → 语言与地区 → 翻译语言”里管理。")
                 .arg(QLocale(source).nativeLanguageName(), QLocale(target).nativeLanguageName()),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+        // 弹窗期间若引擎已被 configure() 删除，不再访问 self
+        if (!self)
+            return;
         if (answer != QMessageBox::Yes) {
             onDone({}, tr("没有下载翻译语言包"));
             return;
         }
         auto* prep = new Pending;
-        prep->engine = this;
-        prep->done = [this, texts, target, onDone](const QStringList&, const QString& prepError, int prepCode) {
+        prep->engine = self;
+        prep->done = [self, texts, target, onDone](const QStringList&, const QString& prepError, int prepCode) {
+            if (!self)
+                return;
             if (prepCode != 0)
                 onDone({}, tr("下载翻译语言包失败：%1").arg(prepError));
             else
-                run(texts, target, onDone, false);
+                self->run(texts, target, onDone, false);
         };
         snappin_system_prepare(source.toUtf8().constData(), target.toUtf8().constData(), prep, onReply);
     };

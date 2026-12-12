@@ -23,6 +23,9 @@ bool Shape::hitTest(const QPointF& pos, qreal tolerance) const
 
 bool Shape::strokeHit(const QPainterPath& path, const QPointF& pos, qreal tolerance) const
 {
+    const qreal pad = style.width * 0.5 + tolerance;
+    if (!path.boundingRect().adjusted(-pad, -pad, pad, pad).contains(pos))
+        return false;
     QPainterPathStroker stroker;
     stroker.setWidth(style.width + tolerance * 2);
     stroker.setCapStyle(Qt::RoundCap);
@@ -79,7 +82,12 @@ void EraserShape::paint(QPainter& p, const RenderContext& ctx) const
     stroker.setCapStyle(Qt::RoundCap);
     stroker.setJoinStyle(Qt::RoundJoin);
     p.setClipPath(stroker.createStroke(path), Qt::IntersectClip);
-    p.drawPixmap(ctx.origin, *ctx.source); // 截图与标注同在屏幕局部的逻辑坐标系
+    // 只绘制笔迹外接矩形对应的局部原图，避免每条橡皮擦笔迹都整屏重绘
+    const qreal dpr = ctx.source->devicePixelRatio();
+    const QRectF dst = boundingRect();
+    const QRectF src((dst.x() - ctx.origin.x()) * dpr, (dst.y() - ctx.origin.y()) * dpr,
+                     dst.width() * dpr, dst.height() * dpr);
+    p.drawPixmap(dst, *ctx.source, src);
 }
 
 QRectF EraserShape::boundingRect() const
@@ -90,6 +98,8 @@ QRectF EraserShape::boundingRect() const
 
 bool EraserShape::hitTest(const QPointF& pos, qreal tolerance) const
 {
+    if (!boundingRect().adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(pos))
+        return false;
     QPainterPathStroker stroker;
     stroker.setWidth(brush() + tolerance * 2);
     stroker.setCapStyle(Qt::RoundCap);

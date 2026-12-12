@@ -35,6 +35,7 @@ Platform createPlatform()
 }
 
 void setupFloatingWindow(QWidget*, FloatingLayer) {}
+void setWindowExcludedFromCapture(QWidget*, bool) {}
 bool setupGlassBackground(QWidget*) { return false; }
 TitleBarMode setupMergedTitleBar(QWidget*) { return TitleBarMode::Native; }
 QMargins titleBarInsets(QWidget*) { return {}; }

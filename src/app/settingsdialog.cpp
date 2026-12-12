@@ -19,6 +19,7 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QStandardPaths>
 #include <QGroupBox>
 #include <QKeySequenceEdit>
@@ -225,12 +226,16 @@ QWidget* SettingsDialog::createTranslatePage()
     m_openAiKey = new QLineEdit(m_savedKey, online);
     m_openAiKey->setEchoMode(QLineEdit::Password);
     m_openAiKey->setPlaceholderText(tr("本机服务（如 Ollama）可以不填"));
-    QAction* reveal = m_openAiKey->addAction(QIcon(), QLineEdit::TrailingPosition);
-    reveal->setText(tr("显示"));
-    reveal->setToolTip(tr("显示 / 隐藏"));
-    connect(reveal, &QAction::triggered, m_openAiKey, [this] {
-        m_openAiKey->setEchoMode(m_openAiKey->echoMode() == QLineEdit::Password ? QLineEdit::Normal : QLineEdit::Password);
+    auto* reveal = new QPushButton(tr("显示"), online);
+    reveal->setCheckable(true);
+    reveal->setFocusPolicy(Qt::NoFocus);
+    connect(reveal, &QPushButton::toggled, m_openAiKey, [this, reveal](bool shown) {
+        m_openAiKey->setEchoMode(shown ? QLineEdit::Normal : QLineEdit::Password);
+        reveal->setText(shown ? tr("隐藏") : tr("显示"));
     });
+    auto* keyRow = new QHBoxLayout;
+    keyRow->addWidget(m_openAiKey);
+    keyRow->addWidget(reveal);
     for (int i = 1; i < preset->count(); ++i) {
         const QStringList d = preset->itemData(i).toStringList();
         if (d.value(0) == m_settings.openAiBaseUrl && d.value(1) == m_settings.openAiModel)
@@ -246,7 +251,7 @@ QWidget* SettingsDialog::createTranslatePage()
     form->addRow(tr("服务："), preset);
     form->addRow(tr("接口地址："), m_openAiUrl);
     form->addRow(tr("模型："), m_openAiModel);
-    form->addRow(tr("API Key："), m_openAiKey);
+    form->addRow(tr("API Key："), keyRow);
     auto* keyHint = new QLabel(tr("API Key 保存在%1，不会写进设置文件。").arg(secretStoreName()), online);
     keyHint->setWordWrap(true);
     keyHint->setStyleSheet(QStringLiteral("color:gray;"));
@@ -285,8 +290,9 @@ QWidget* SettingsDialog::createTranslatePage()
 void SettingsDialog::saveSecrets() const
 {
     const QString key = m_openAiKey->text().trimmed();
-    if (key != m_savedKey)
-        writeSecret(OpenAiEngine::apiKeySecret(), key);
+    if (key != m_savedKey && !writeSecret(OpenAiEngine::apiKeySecret(), key))
+        QMessageBox::warning(const_cast<SettingsDialog*>(this), tr("保存失败"),
+                             tr("无法将 API Key 写入%1。").arg(secretStoreName()));
 }
 
 AppSettings SettingsDialog::settings() const

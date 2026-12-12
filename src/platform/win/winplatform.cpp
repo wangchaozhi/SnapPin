@@ -20,6 +20,19 @@ QString launchCommand()
 // 旧版 SDK 里没有的常量
 constexpr DWORD kDwmSystemBackdropType = 38; // DWMWA_SYSTEMBACKDROP_TYPE
 constexpr int kBackdropAcrylic = 3;          // DWMSBT_TRANSIENTWINDOW
+constexpr DWORD kExcludeFromCapture = 0x00000011; // WDA_EXCLUDEFROMCAPTURE（Windows 10 2004+）
+
+class CaptureExcludeFilter : public QObject {
+public:
+    using QObject::QObject;
+
+    bool eventFilter(QObject* obj, QEvent* e) override
+    {
+        if (e->type() == QEvent::Show)
+            SetWindowDisplayAffinity(HWND(static_cast<QWidget*>(obj)->winId()), kExcludeFromCapture);
+        return false;
+    }
+};
 
 // 原生窗口建好后打开系统的亚克力背景：DWM 把它画在整个窗口（含标题栏）后面，Qt 的背景是透明的
 class BackdropFilter : public QObject {
@@ -67,6 +80,16 @@ QPixmap WinScreenCapturer::grab(QScreen* screen)
 void setupFloatingWindow(QWidget*, FloatingLayer)
 {
     // WindowStaysOnTopHint 在 Windows 上已经够用
+}
+
+void setWindowExcludedFromCapture(QWidget* window, bool excluded)
+{
+    if (!window)
+        return;
+    if (excluded)
+        window->installEventFilter(new CaptureExcludeFilter(window));
+    if (window->testAttribute(Qt::WA_WState_Created))
+        SetWindowDisplayAffinity(HWND(window->winId()), excluded ? kExcludeFromCapture : WDA_NONE);
 }
 
 bool setupGlassBackground(QWidget* window)

@@ -94,4 +94,5 @@ private:
     QTimer m_hintTimer;
     bool m_dragging = false;
     QPoint m_dragOffset;
+    int m_wheelAccum = 0;
 };

@@ -23,8 +23,8 @@ inline int colorDiff(QRgb a, QRgb b)
 
 } // namespace
 
-ImageRegionDetector::ImageRegionDetector(const QImage& image, int minLineLength, int blockGap)
-    : m_minLen(minLineLength), m_gap(blockGap)
+ImageRegionDetector::ImageRegionDetector(const QImage& image, int minLineLength, int blockGap, qreal scale)
+    : m_minLen(minLineLength), m_gap(blockGap), m_scale(qMax(1.0, scale))
 {
     m_img = image.convertToFormat(QImage::Format_RGB32);
     const QImage& img = m_img;
@@ -56,6 +56,9 @@ ImageRegionDetector::ImageRegionDetector(const QImage& image, int minLineLength,
     // 短的（文字、图标）总算内容；长的（输入框、实心色块的边）在同方向切分时当作空白——
     // 按行切时只有长横线的行算空白行，但按列切时它算内容，实心色块中间的列不会变成空白；
     // 特别长的（窗口边框、贯穿的分界线）哪个方向都不算内容
+    const int lineGap = px(kGap);
+    const int longLine = px(kLongLine);
+    const int hugeLine = px(kHugeLine);
     std::vector<uint8_t> hClass(size_t(m_w) * size_t(m_h0), 0), vClass(size_t(m_w) * size_t(m_h0), 0); // 0 无 1 短 2 长 3 特别长
     auto classifyRuns = [&](bool horizontal) {
         const int lines = horizontal ? m_h0 : m_w;
@@ -68,7 +71,7 @@ ImageRegionDetector::ImageRegionDetector(const QImage& image, int minLineLength,
                     continue;
                 }
                 int end = i;
-                for (int k = i + 1, gap = 0; k < len && gap <= kGap; ++k) {
+                for (int k = i + 1, gap = 0; k < len && gap <= lineGap; ++k) {
                     if (edge(k)) {
                         end = k;
                         gap = 0;
@@ -77,7 +80,7 @@ ImageRegionDetector::ImageRegionDetector(const QImage& image, int minLineLength,
                     }
                 }
                 const int runLen = end - i + 1;
-                const uint8_t cls = runLen < kLongLine ? 1 : runLen < kHugeLine ? 2 : 3;
+                const uint8_t cls = runLen < longLine ? 1 : runLen < hugeLine ? 2 : 3;
                 for (int k = i; k <= end; ++k) {
                     if (edge(k))
                         (horizontal ? hClass[size_t(a) * size_t(m_w) + size_t(k)]
@@ -126,14 +129,12 @@ ImageRegionDetector::ImageRegionDetector(const QImage& image, int minLineLength,
 
 QRect ImageRegionDetector::componentAt(const QPoint& p) const
 {
-    // 先用所有边缘、正常的连接距离；连进壁纸细节（太大）时改成只用强边缘（壁纸里柔和的线条不算），
-    // 再不行就收紧连接距离
-    const int rx = qMax(1, m_gap / 4), ry = qMax(2, m_gap / 2);
+    // 先用所有边缘、正常的连接距离；连进壁纸细节（太大）时改成只用强边缘（壁纸里柔和的线条不算）。
+    // 不再继续把水平连接距离压到 1 像素：在照片、文字或密集界面里那样会把单个笔画 / 噪点切出来当成独立区域
+    const int rx = qMax(px(1), m_gap / 4), ry = qMax(px(2), m_gap / 2);
     QRect r = componentAt(p, rx, ry, m_edgeSat);
     if (r.isEmpty())
         r = componentAt(p, rx, ry, m_strongSat);
-    if (r.isEmpty())
-        r = componentAt(p, 1, qMax(2, m_gap / 4), m_strongSat);
     return r;
 }
 
@@ -155,15 +156,16 @@ QRect ImageRegionDetector::componentAt(const QPoint& p, int rx, int ry, const st
     auto on = [&](int x, int y) { return edgesIn(x - rx, y, x + rx, y) > 0 || edgesIn(x, y - ry, x, y + ry) > 0; };
     // 光标在图标内部一片纯色上时附近没有边缘：四个方向不远处都有边缘（被围住）就从最近的那个出发
     QPoint seed = p;
+    const int maxSeedReach = px(kMaxSeedReach);
     if (!on(p.x(), p.y())) {
-        int best = kMaxSeedReach + 1;
+        int best = maxSeedReach + 1;
         for (const QPoint d : {QPoint(1, 0), QPoint(-1, 0), QPoint(0, 1), QPoint(0, -1)}) {
             int dist = 1;
             QPoint q = p + d;
-            for (; dist <= kMaxSeedReach && q.x() >= 0 && q.y() >= 0 && q.x() < m_w && q.y() < m_h0; ++dist, q += d)
+            for (; dist <= maxSeedReach && q.x() >= 0 && q.y() >= 0 && q.x() < m_w && q.y() < m_h0; ++dist, q += d)
                 if (on(q.x(), q.y()))
                     break;
-            if (dist > kMaxSeedReach || q.x() < 0 || q.y() < 0 || q.x() >= m_w || q.y() >= m_h0)
+            if (dist > maxSeedReach || q.x() < 0 || q.y() < 0 || q.x() >= m_w || q.y() >= m_h0)
                 return {}; // 有一个方向是开着的：光标在空白处
             if (dist < best) {
                 best = dist;
@@ -173,8 +175,8 @@ QRect ImageRegionDetector::componentAt(const QPoint& p, int rx, int ry, const st
     }
 
     const int maxW = kMaxComponentGaps * m_gap, maxH = kMaxComponentGaps * m_gap;
-    const QRect window = QRect(p.x() - maxW, p.y() - maxH, 2 * maxW + 1, 2 * maxH + 1)
-                         & QRect(0, 0, m_w, m_h0);
+    const QRect searchLimit(p.x() - maxW, p.y() - maxH, 2 * maxW + 1, 2 * maxH + 1);
+    const QRect window = searchLimit & QRect(0, 0, m_w, m_h0);
     std::vector<uint8_t> seen(size_t(window.width()) * size_t(window.height()), 0);
     auto mark = [&](int x, int y) -> bool {
         uint8_t& s = seen[size_t(y - window.top()) * size_t(window.width()) + size_t(x - window.left())];
@@ -199,7 +201,9 @@ QRect ImageRegionDetector::componentAt(const QPoint& p, int rx, int ry, const st
         }
         for (const QPoint d : {QPoint(1, 0), QPoint(-1, 0), QPoint(0, 1), QPoint(0, -1)}) {
             const QPoint n = q + d;
-            if (!window.contains(n))
+            if (n.x() < 0 || n.y() < 0 || n.x() >= m_w || n.y() >= m_h0)
+                continue; // 贴近屏幕边缘的元素不算超出范围
+            if (!searchLimit.contains(n))
                 return {}; // 碰到搜索窗口边缘：太大了
             if (on(n.x(), n.y()) && mark(n.x(), n.y()))
                 stack.push_back(n);
@@ -208,8 +212,9 @@ QRect ImageRegionDetector::componentAt(const QPoint& p, int rx, int ry, const st
     if (x1 < 0)
         return {};
     // 边缘在像素和它右边 / 下边那个像素之间，再留两像素边距
-    const QRect r = QRect(QPoint(x0 - 1, y0 - 1), QPoint(x1 + 3, y1 + 3)) & QRect(0, 0, m_w, m_h0);
-    return r.width() >= m_minLen / 2 && r.height() >= m_minLen / 2 ? r : QRect();
+    const int pad = px(2);
+    const QRect r = QRect(QPoint(x0 - pad + 1, y0 - pad + 1), QPoint(x1 + pad + 1, y1 + pad + 1)) & QRect(0, 0, m_w, m_h0);
+    return r.width() >= m_minLen && r.height() >= m_minLen ? r : QRect();
 }
 
 bool ImageRegionDetector::rowHasContent(int y, int x0, int x1) const
@@ -226,8 +231,9 @@ bool ImageRegionDetector::colHasContent(int x, int y0, int y1) const
 
 void ImageRegionDetector::hExtent(int x, int y, int& x0, int& x1) const
 {
+    const int lineGap = px(kGap);
     x0 = x1 = x;
-    for (int gap = 0, i = x - 1; i >= 0 && gap <= kGap; --i) {
+    for (int gap = 0, i = x - 1; i >= 0 && gap <= lineGap; --i) {
         if (hEdge(i, y)) {
             x0 = i;
             gap = 0;
@@ -235,7 +241,7 @@ void ImageRegionDetector::hExtent(int x, int y, int& x0, int& x1) const
             ++gap;
         }
     }
-    for (int gap = 0, i = x + 1; i < m_w && gap <= kGap; ++i) {
+    for (int gap = 0, i = x + 1; i < m_w && gap <= lineGap; ++i) {
         if (hEdge(i, y)) {
             x1 = i;
             gap = 0;
@@ -247,8 +253,9 @@ void ImageRegionDetector::hExtent(int x, int y, int& x0, int& x1) const
 
 void ImageRegionDetector::vExtent(int x, int y, int& y0, int& y1) const
 {
+    const int lineGap = px(kGap);
     y0 = y1 = y;
-    for (int gap = 0, i = y - 1; i >= 0 && gap <= kGap; --i) {
+    for (int gap = 0, i = y - 1; i >= 0 && gap <= lineGap; --i) {
         if (vEdge(x, i)) {
             y0 = i;
             gap = 0;
@@ -256,7 +263,7 @@ void ImageRegionDetector::vExtent(int x, int y, int& y0, int& y1) const
             ++gap;
         }
     }
-    for (int gap = 0, i = y + 1; i < m_h0 && gap <= kGap; ++i) {
+    for (int gap = 0, i = y + 1; i < m_h0 && gap <= lineGap; ++i) {
         if (vEdge(x, i)) {
             y1 = i;
             gap = 0;
@@ -304,8 +311,9 @@ QRect ImageRegionDetector::regionAt(const QPoint& p) const
     for (int round = 0; round < kMaxExpand; ++round) {
         const int width = right - left;
         const int height = bottom - top;
-        const int tolX = qMax(6, width / 8);
-        const int tolY = qMax(6, height / 8);
+        const int minTol = px(6);
+        const int tolX = qMax(minTol, width / 8);
+        const int tolY = qMax(minTol, height / 8);
         bool ok = true;
         if (top >= 0) {
             int x0, x1;
@@ -364,14 +372,19 @@ QRect ImageRegionDetector::pillAt(const QPoint& p) const
     // 上下各有一条横线、两条线左右端几乎对齐：两端是圆角（没有竖直边）的输入框、按钮。
     // 最近的横线可能是里面文字的笔画，所以向外逐对尝试，取最近的一对对齐的线
     struct Line { int y, x0, x1; };
+    const int maxPillH = px(kMaxPillHeight);
+    const int minPillLine = px(kMinPillLine);
+    const int alignTol = px(3);
+    const int borderTol = px(4);
+    const int capPad = px(2);
     std::vector<Line> ups, downs;
-    for (int y = p.y() - 1; y >= 0 && p.y() - y < kMaxPillHeight; --y)
+    for (int y = p.y() - 1; y >= 0 && p.y() - y < maxPillH; --y)
         if (hLine(p.x(), y)) {
             int x0, x1;
             hExtent(p.x(), y, x0, x1);
             ups.push_back({y, x0, x1});
         }
-    for (int y = p.y(); y < m_h0 - 1 && y - p.y() < kMaxPillHeight; ++y)
+    for (int y = p.y(); y < m_h0 - 1 && y - p.y() < maxPillH; ++y)
         if (hLine(p.x(), y)) {
             int x0, x1;
             hExtent(p.x(), y, x0, x1);
@@ -380,12 +393,12 @@ QRect ImageRegionDetector::pillAt(const QPoint& p) const
     // 所有对齐的上下线对；胶囊的上下边比高度长得多，文字笔画偶尔也会上下对齐，但没这么长
     struct Pair { int top, bottom, x0, x1; };
     std::vector<Pair> pairs;
-    int minSpan = kMaxPillHeight + 1;
+    int minSpan = maxPillH + 1;
     for (const Line& a : ups) {
         for (const Line& b : downs) {
             const int span = b.y - a.y;
-            const int minLen = qMax(kMinPillLine, 2 * span);
-            if (span < m_minLen || span > kMaxPillHeight || qAbs(a.x0 - b.x0) > 3 || qAbs(a.x1 - b.x1) > 3
+            const int minLen = qMax(minPillLine, 2 * span);
+            if (span < m_minLen || span > maxPillH || qAbs(a.x0 - b.x0) > alignTol || qAbs(a.x1 - b.x1) > alignTol
                 || a.x1 - a.x0 + 1 < minLen || b.x1 - b.x0 + 1 < minLen)
                 continue;
             pairs.push_back({a.y, b.y, qMin(a.x0, b.x0), qMax(a.x1, b.x1)});
@@ -395,7 +408,7 @@ QRect ImageRegionDetector::pillAt(const QPoint& p) const
     // 最近的一对是边框；粗边框（或抗锯齿）内外两条线都对齐，在只比它高几个像素的线对里取最外侧的，框住整条边框
     int top = -1, bottom = -1, lineX0 = 0, lineX1 = 0;
     for (const Pair& pr : pairs) {
-        if (pr.bottom - pr.top <= minSpan + 4 && (top < 0 || pr.bottom - pr.top > bottom - top)) {
+        if (pr.bottom - pr.top <= minSpan + borderTol && (top < 0 || pr.bottom - pr.top > bottom - top)) {
             top = pr.top;
             bottom = pr.bottom;
             lineX0 = pr.x0;
@@ -411,7 +424,7 @@ QRect ImageRegionDetector::pillAt(const QPoint& p) const
     // 碰到边缘后，再隔开一段空白就停（后面是旁边的图标，不属于这个控件）；里面靠边的头像等图标和圆角之间也有空白，所以按高度放宽
     const int maxGap = h / 3;
     const int lineStart = left;
-    for (int x = lineStart - 1, gap = -1; x >= qMax(0, lineStart - h / 2 - 2) && gap <= maxGap; --x) {
+    for (int x = lineStart - 1, gap = -1; x >= qMax(0, lineStart - h / 2 - capPad) && gap <= maxGap; --x) {
         if (vEdge(x, mid)) {
             left = x;
             gap = 0;
@@ -420,7 +433,7 @@ QRect ImageRegionDetector::pillAt(const QPoint& p) const
         }
     }
     const int lineEnd = right;
-    for (int x = lineEnd, gap = -1; x < qMin(m_w - 1, lineEnd + h / 2 + 2) && gap <= maxGap; ++x) {
+    for (int x = lineEnd, gap = -1; x < qMin(m_w - 1, lineEnd + h / 2 + capPad) && gap <= maxGap; ++x) {
         if (vEdge(x, mid)) {
             right = x + 1;
             gap = 0;
@@ -439,9 +452,17 @@ bool ImageRegionDetector::background(bool row, int i, const QRect& r, QRgb& colo
     const int lo = row ? r.left() : r.top();
     const int hi = row ? r.right() : r.bottom();
     QRgb samples[kBgSamples];
-    for (int k = 0; k < kBgSamples; ++k) {
-        const int j = lo + int((qint64(hi - lo) * (2 * k + 1)) / (2 * kBgSamples));
-        samples[k] = row ? m_img.pixel(j, i) : m_img.pixel(i, j);
+    if (row) {
+        const auto* scan = reinterpret_cast<const QRgb*>(m_img.constScanLine(i));
+        for (int k = 0; k < kBgSamples; ++k) {
+            const int j = lo + int((qint64(hi - lo) * (2 * k + 1)) / (2 * kBgSamples));
+            samples[k] = scan[j];
+        }
+    } else {
+        for (int k = 0; k < kBgSamples; ++k) {
+            const int j = lo + int((qint64(hi - lo) * (2 * k + 1)) / (2 * kBgSamples));
+            samples[k] = reinterpret_cast<const QRgb*>(m_img.constScanLine(j))[i];
+        }
     }
     int best = 0, bestVotes = 0;
     for (int k = 0; k < kBgSamples; ++k) {
@@ -496,7 +517,8 @@ QRect ImageRegionDetector::contentBlock(const QPoint& p, const QRect& container,
     // 1. 底色变了：标签栏里白色的当前标签、桌面上的任务栏、侧边栏……底色不同的一段自成一个区域
     // 2. 空白：区域里按足够宽的空白把文字段落、图标切成内容块
     // 光标在某个区域的空白处时返回这个区域；在内容上时返回内容块
-    QRect r = container.adjusted(2, 2, -2, -2) & QRect(0, 0, m_w, m_h0); // 去掉容器自己的边框线
+    const int inset = px(2);
+    QRect r = container.adjusted(inset, inset, -inset, -inset) & QRect(0, 0, m_w, m_h0); // 去掉容器自己的边框线
     if (!r.contains(p))
         return {};
     QRect region;      // 最近一次按底色切出来的区域
@@ -569,7 +591,7 @@ QRect ImageRegionDetector::contentBlock(const QPoint& p, const QRect& container,
     }
     if (!split)
         return {};
-    return r.adjusted(-2, -2, 2, 2) & container;
+    return r.adjusted(-inset, -inset, inset, inset) & container;
 }
 
 QRect ImageRegionDetector::withCaption(const QRect& block, const QRect& container) const
@@ -597,7 +619,7 @@ QRect ImageRegionDetector::withCaption(const QRect& block, const QRect& containe
                         return {};
                     // 居中对齐，而且不比自己宽太多（不是旁边一整段文字）
                     const int dc = qAbs((other.left() + other.right()) - (block.left() + block.right())) / 2;
-                    if (dc > qMax(3, qMin(other.width(), block.width()) / 20) || other.width() > 3 * block.width()
+                    if (dc > qMax(px(3), qMin(other.width(), block.width()) / 20) || other.width() > 3 * block.width()
                         || block.width() > 3 * other.width())
                         return {};
                     gap = d;
@@ -618,36 +640,48 @@ QRect ImageRegionDetector::withCaption(const QRect& block, const QRect& containe
     return block;
 }
 
-QRect ImageRegionDetector::elementAt(const QPoint& p, const QRect& bounds) const
+QRect ImageRegionDetector::elementAt(const QPoint& p, const QRect& bounds, int minRegionSide, qint64 minRegionArea) const
 {
     const QRect area = bounds & QRect(0, 0, m_w, m_h0);
     if (m_h.empty() || !area.contains(p))
         return {};
+    auto usable = [&](const QRect& r) {
+        return !r.isEmpty() && r.width() >= minRegionSide && r.height() >= minRegionSide
+               && qint64(r.width()) * r.height() >= minRegionArea;
+    };
     // 容器取边框矩形和胶囊形里更小的那个
     QRect container = area;
     for (const QRect& r : {regionAt(p), pillAt(p)}) {
         const QRect c = r & area;
-        if (c.contains(p) && qint64(c.width()) * c.height() < qint64(container.width()) * container.height())
+        if (c.contains(p) && usable(c) && qint64(c.width()) * c.height() < qint64(container.width()) * container.height())
             container = c;
     }
     // 从光标处局部地把附近的边缘连成一团。带边框的小块（实心方形的图标）连同下面的文字连成了一团时取这一团：
     // 这一团要把整个边框块包在里面（按钮里的文字连成的团在按钮里面，不会代替按钮）
+    const int inset = px(2);
     const QRect comp = componentAt(p) & area;
     auto reachesBeyond = [&](const QRect& inner) {
-        const int m = qMax(2, m_gap / 2);
+        const int m = qMax(inset, m_gap / 2);
         return comp.left() < inner.left() - m || comp.top() < inner.top() - m || comp.right() > inner.right() + m
                || comp.bottom() > inner.bottom() + m;
     };
     // 只多出几像素的边距不算（那就是这个边框块本身）
-    if (container != area && comp.contains(p) && comp.contains(container.adjusted(2, 2, -2, -2)) && reachesBeyond(container))
+    if (container != area && usable(comp) && comp.contains(p)
+        && comp.contains(container.adjusted(inset, inset, -inset, -inset)) && reachesBeyond(container))
         return comp;
     bool isRegion = false;
     const QRect block = contentBlock(p, container, &isRegion);
-    if (!block.isEmpty())
-        return isRegion ? block : withCaption(block, container);
+    if (!block.isEmpty()) {
+        const QRect candidate = isRegion ? block : withCaption(block, container);
+        if (usable(candidate))
+            return candidate;
+    }
     // 按整行整列切不开（密密排列的桌面图标、细节多的背景上，每一行每一列都有东西）：用连成的那一团
-    if (container == area && comp.contains(p))
+    if (container == area && usable(comp) && comp.contains(p))
         return comp;
     // 边框围成的小块（比如实心的图标）也可能带说明文字
-    return container == area ? QRect() : withCaption(container, area);
+    if (container == area)
+        return {};
+    const QRect res = withCaption(container, area);
+    return usable(res) ? res : QRect();
 }

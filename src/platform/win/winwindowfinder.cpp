@@ -1,20 +1,10 @@
 #include "winplatform.h"
 
-#include <QCoreApplication>
-#include <QGuiApplication>
-#include <QPointer>
 #include <QScreen>
-#include <algorithm>
-#include <atomic>
-#include <memory>
-#include <thread>
 
 #include <dwmapi.h>
-#include <objbase.h> // CoInitializeEx（WIN32_LEAN_AND_MEAN 下 windows.h 不包含）
 
 namespace {
-
-constexpr int kMaxElementsPerWindow = 4000;
 
 struct RawWindow {
     QRect rect; // 物理像素，虚拟桌面坐标
@@ -24,7 +14,7 @@ struct RawWindow {
 
 struct EnumContext {
     QList<RawWindow>* out;
-    QList<HWND>* topLevels;
+    int group = -1;
 };
 
 bool isCloaked(HWND hwnd)
@@ -49,7 +39,7 @@ BOOL CALLBACK enumChild(HWND hwnd, LPARAM lp)
         return TRUE;
     const QRect r = windowRect(hwnd, false);
     if (r.width() >= 4 && r.height() >= 4)
-        ctx->out->append({r, int(ctx->topLevels->size()) - 1, true});
+        ctx->out->append({r, ctx->group, true});
     return TRUE;
 }
 
@@ -66,8 +56,8 @@ BOOL CALLBACK enumTopLevel(HWND hwnd, LPARAM lp)
     if (r.width() < 4 || r.height() < 4)
         return TRUE;
 
-    ctx->topLevels->append(hwnd);
-    ctx->out->append({r, int(ctx->topLevels->size()) - 1, false});
+    ++ctx->group;
+    ctx->out->append({r, ctx->group, false});
     EnumChildWindows(hwnd, enumChild, lp);
     return TRUE;
 }
@@ -80,13 +70,6 @@ QRect toScreenLocal(const QRect& physRect, const QRect& screenPhys, qreal dpr)
         return {};
     return QRectF((clipped.x() - screenPhys.x()) / dpr, (clipped.y() - screenPhys.y()) / dpr,
                   clipped.width() / dpr, clipped.height() / dpr).toRect();
-}
-
-bool isOwnWindow(HWND hwnd)
-{
-    DWORD pid = 0;
-    GetWindowThreadProcessId(hwnd, &pid);
-    return pid == GetCurrentProcessId();
 }
 
 } // namespace
@@ -120,8 +103,7 @@ bool isInvisibleOverlayWindow(HWND hwnd)
 QList<DetectedWindow> WinWindowFinder::windowsOnScreen(QScreen* screen)
 {
     QList<RawWindow> raw;
-    m_topLevels.clear();
-    EnumContext ctx{&raw, &m_topLevels};
+    EnumContext ctx{&raw, -1};
     EnumWindows(enumTopLevel, reinterpret_cast<LPARAM>(&ctx)); // 按 Z 序从上到下
 
     const QRect phys = physicalScreenRect(screen);
@@ -134,73 +116,4 @@ QList<DetectedWindow> WinWindowFinder::windowsOnScreen(QScreen* screen)
             result.append({local, w.group, w.isChild});
     }
     return result;
-}
-
-void WinWindowFinder::requestElements(QObject* context, ElementsCallback onReady)
-{
-    if (!m_elementDetection)
-        return;
-
-    // 所有看得见的顶层窗口都细化到控件（按 Z 序，光标下的窗口最先）；被更上层窗口完全盖住的跳过
-    POINT pt{};
-    GetCursorPos(&pt);
-    const HWND underCursor = GetAncestor(WindowFromPoint(pt), GA_ROOT);
-    QList<QPair<int, HWND>> jobs;
-    QList<QRect> above;
-    for (int group = 0; group < m_topLevels.size(); ++group) {
-        const HWND h = m_topLevels[group];
-        const QRect r = windowRect(h, true);
-        const bool covered = std::any_of(above.cbegin(), above.cend(), [&r](const QRect& a) { return a.contains(r); });
-        above.append(r);
-        if (covered || isOwnWindow(h))
-            continue;
-        if (h == underCursor)
-            jobs.prepend({group, h});
-        else
-            jobs.append({group, h});
-    }
-    if (jobs.isEmpty())
-        return;
-
-    // 会话结束（遮罩关闭）后后台线程尽快停下，不再白白查询
-    auto alive = std::make_shared<std::atomic_bool>(true);
-    QObject::connect(context, &QObject::destroyed, [alive] { *alive = false; });
-
-    // UI Automation 是跨进程调用，复杂应用可能要几百毫秒，放到后台线程；每查完一个窗口就合并进去，识别逐步变细
-    QPointer<QObject> guard(context);
-    std::thread([jobs, guard, onReady, alive] {
-        const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        for (const auto& [group, hwnd] : jobs) {
-            if (!*alive)
-                break;
-            // 可滚动内容等控件可能比窗口还大，裁到窗口范围内，框选不会超出窗口
-            const QRect bounds = windowRect(hwnd, true);
-            QList<QRect> rects;
-            for (const QRect& r : collectUiaElements(hwnd, kMaxElementsPerWindow)) {
-                const QRect clipped = r & bounds;
-                if (clipped.width() >= 4 && clipped.height() >= 4)
-                    rects.append(clipped);
-            }
-            if (rects.isEmpty())
-                continue;
-            QMetaObject::invokeMethod(QCoreApplication::instance(), [guard, onReady, group, rects] {
-                if (!guard)
-                    return;
-                for (QScreen* screen : QGuiApplication::screens()) {
-                    const QRect phys = physicalScreenRect(screen);
-                    const qreal dpr = screen->devicePixelRatio();
-                    QList<DetectedWindow> list;
-                    for (const QRect& r : rects) {
-                        const QRect local = toScreenLocal(r, phys, dpr);
-                        if (!local.isEmpty())
-                            list.append({local, group, true});
-                    }
-                    if (!list.isEmpty())
-                        onReady(screen, list);
-                }
-            }, Qt::QueuedConnection);
-        }
-        if (SUCCEEDED(co))
-            CoUninitialize();
-    }).detach();
 }

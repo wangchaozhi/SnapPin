@@ -33,7 +33,6 @@ public:
 
     virtual void paint(QPainter& p, const RenderContext& ctx) const = 0;
     virtual QRectF boundingRect() const = 0;
-    virtual std::unique_ptr<Shape> clone() const = 0; // 原型：复制、贴图再编辑
     virtual bool isValid() const;
     // 命中测试：默认按外接矩形；线条类图形只在笔画附近命中
     virtual bool hitTest(const QPointF& pos, qreal tolerance) const;
@@ -61,7 +60,6 @@ public:
     using DragShape::DragShape;
     void paint(QPainter& p, const RenderContext& ctx) const override;
     bool hitTest(const QPointF& pos, qreal tolerance) const override;
-    std::unique_ptr<Shape> clone() const override { return std::make_unique<RectShape>(*this); }
 };
 
 class EllipseShape : public DragShape {
@@ -69,7 +67,6 @@ public:
     using DragShape::DragShape;
     void paint(QPainter& p, const RenderContext& ctx) const override;
     bool hitTest(const QPointF& pos, qreal tolerance) const override;
-    std::unique_ptr<Shape> clone() const override { return std::make_unique<EllipseShape>(*this); }
 };
 
 class ArrowShape : public DragShape {
@@ -77,7 +74,6 @@ public:
     using DragShape::DragShape;
     void paint(QPainter& p, const RenderContext& ctx) const override;
     bool hitTest(const QPointF& pos, qreal tolerance) const override;
-    std::unique_ptr<Shape> clone() const override { return std::make_unique<ArrowShape>(*this); }
 };
 
 class LineShape : public DragShape {
@@ -85,14 +81,12 @@ public:
     using DragShape::DragShape;
     void paint(QPainter& p, const RenderContext& ctx) const override;
     bool hitTest(const QPointF& pos, qreal tolerance) const override;
-    std::unique_ptr<Shape> clone() const override { return std::make_unique<LineShape>(*this); }
 };
 
 class MosaicShape : public DragShape {
 public:
     using DragShape::DragShape;
     void paint(QPainter& p, const RenderContext& ctx) const override;
-    std::unique_ptr<Shape> clone() const override { return std::make_unique<MosaicShape>(*this); }
 
 private:
     mutable QRect m_cacheRect; // 预览拖拽时避免每帧重新取样
@@ -107,7 +101,6 @@ public:
     QRectF boundingRect() const override { return path.boundingRect(); }
     bool hitTest(const QPointF& pos, qreal tolerance) const override;
     void translate(const QPointF& d) override { path.translate(d); }
-    std::unique_ptr<Shape> clone() const override { return std::make_unique<PenShape>(*this); }
 
     QPainterPath path;
     bool marker; // 荧光笔：半透明粗笔
@@ -118,7 +111,6 @@ public:
     using Shape::Shape;
     void paint(QPainter& p, const RenderContext& ctx) const override;
     QRectF boundingRect() const override;
-    std::unique_ptr<Shape> clone() const override { return std::make_unique<TextShape>(*this); }
     bool isValid() const override { return !text.isEmpty(); }
     void translate(const QPointF& d) override { pos += d; }
 
@@ -136,7 +128,6 @@ public:
     QRectF boundingRect() const override;
     bool hitTest(const QPointF& pos, qreal tolerance) const override;
     void translate(const QPointF& d) override { path.translate(d); }
-    std::unique_ptr<Shape> clone() const override { return std::make_unique<EraserShape>(*this); }
 
     qreal brush() const { return style.width * 4; }
 
@@ -152,7 +143,6 @@ public:
     bool hitTest(const QPointF& pos, qreal tolerance) const override;
     bool isValid() const override { return number > 0; }
     void translate(const QPointF& d) override { center += d; tail += d; }
-    std::unique_ptr<Shape> clone() const override { return std::make_unique<NumberShape>(*this); }
 
     qreal radius() const { return 9 + style.width * 1.5; }
     bool hasTail() const;

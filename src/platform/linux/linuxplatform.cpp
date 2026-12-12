@@ -150,6 +150,10 @@ void setupFloatingWindow(QWidget* window, FloatingLayer layer)
     }
 }
 
+void setWindowExcludedFromCapture(QWidget*, bool)
+{
+}
+
 bool setupGlassBackground(QWidget* window)
 {
     // GNOME 和 Wayland 合成器没有通用的背景模糊接口，保持原样

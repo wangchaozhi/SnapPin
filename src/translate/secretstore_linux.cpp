@@ -64,23 +64,25 @@ const Lib& lib()
     return l;
 }
 
-// 没有 Secret Service 服务（比如没装钥匙环的精简桌面）时调用会失败，此时也退回到设置文件
+// 没有 Secret Service 服务（比如没装钥匙环的精简桌面）时调用会失败，此时也退回到设置文件；
+// 只缓存成功状态，避免开机自启时钥匙环尚未解锁就永久退回明文存储
 bool serviceWorks()
 {
-    static const bool works = [] {
-        if (!lib().ok)
-            return false;
-        void* error = nullptr;
-        char* p = lib().lookup(&kSchema, nullptr, &error, "key", "__probe__", nullptr);
-        if (p)
-            lib().freePassword(p);
-        if (error) {
-            lib().errorFree(error);
-            return false;
-        }
+    static bool verified = false;
+    if (verified)
         return true;
-    }();
-    return works;
+    if (!lib().ok)
+        return false;
+    void* error = nullptr;
+    char* p = lib().lookup(&kSchema, nullptr, &error, "key", "__probe__", nullptr);
+    if (p)
+        lib().freePassword(p);
+    if (error) {
+        lib().errorFree(error);
+        return false;
+    }
+    verified = true;
+    return true;
 }
 
 QString settingsKey(const QString& key)
