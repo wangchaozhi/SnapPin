@@ -4,6 +4,7 @@
 #include "historystore.h"
 
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QGuiApplication>
@@ -12,7 +13,10 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
+#include <QSet>
+#include <QThreadPool>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -74,19 +78,73 @@ HistoryWindow::HistoryWindow(HistoryStore* store, QWidget* parent)
 
 void HistoryWindow::reload()
 {
+    const int gen = ++m_reloadGen;
     m_list->clear();
-    for (const QFileInfo& fi : m_store->entries()) {
-        QImageReader reader(fi.absoluteFilePath());
-        const QSize full = reader.size();
-        if (full.isValid())
-            reader.setScaledSize(full.scaled(kThumb, kThumb, Qt::KeepAspectRatio).boundedTo(full));
-        auto* item = new QListWidgetItem(QIcon(QPixmap::fromImage(reader.read())),
-                                         fi.lastModified().toString(QStringLiteral("MM-dd HH:mm:ss")), m_list);
-        item->setData(Qt::UserRole, fi.absoluteFilePath());
-        item->setToolTip(QStringLiteral("%1 × %2").arg(full.width()).arg(full.height()));
+    const QFileInfoList entries = m_store->entries();
+    QSet<QString> alive;
+    QStringList toDecode;
+    for (const QFileInfo& fi : entries) {
+        const QString path = fi.absoluteFilePath();
+        alive.insert(path);
+        auto* item = new QListWidgetItem(fi.lastModified().toString(QStringLiteral("MM-dd HH:mm:ss")), m_list);
+        item->setData(Qt::UserRole, path);
+        const auto cached = m_thumbCache.constFind(path);
+        if (cached != m_thumbCache.cend()) {
+            item->setIcon(cached->first);
+            if (cached->second.isValid())
+                item->setToolTip(QStringLiteral("%1 × %2").arg(cached->second.width()).arg(cached->second.height()));
+        } else {
+            toDecode << path;
+        }
+    }
+    for (auto it = m_thumbCache.begin(); it != m_thumbCache.end();) {
+        if (!alive.contains(it.key()))
+            it = m_thumbCache.erase(it);
+        else
+            ++it;
     }
     if (m_list->count() > 0)
         m_list->setCurrentRow(0);
+    if (toDecode.isEmpty())
+        return;
+
+    // 后台线程逐张解码缩略图，避免大量高清 PNG 阻塞界面
+    const qreal dpr = qMax(1.0, devicePixelRatioF());
+    const int thumbPx = qRound(kThumb * dpr);
+    QPointer<HistoryWindow> self(this);
+    QThreadPool::globalInstance()->start([self, gen, toDecode, thumbPx, dpr] {
+        for (const QString& path : toDecode) {
+            if (!self)
+                return;
+            QImageReader reader(path);
+            const QSize full = reader.size();
+            if (full.isValid())
+                reader.setScaledSize(full.scaled(thumbPx, thumbPx, Qt::KeepAspectRatio).boundedTo(full));
+            QImage img = reader.read();
+            if (img.isNull())
+                continue;
+            img.setDevicePixelRatio(dpr);
+            if (QCoreApplication* app = QCoreApplication::instance()) {
+                QMetaObject::invokeMethod(app, [self, gen, path, img, full] {
+                    if (!self)
+                        return;
+                    const QIcon icon(QPixmap::fromImage(img));
+                    self->m_thumbCache.insert(path, {icon, full});
+                    if (self->m_reloadGen != gen)
+                        return;
+                    for (int i = 0; i < self->m_list->count(); ++i) {
+                        QListWidgetItem* item = self->m_list->item(i);
+                        if (item->data(Qt::UserRole).toString() == path) {
+                            item->setIcon(icon);
+                            if (full.isValid())
+                                item->setToolTip(QStringLiteral("%1 × %2").arg(full.width()).arg(full.height()));
+                            break;
+                        }
+                    }
+                }, Qt::QueuedConnection);
+            }
+        }
+    });
 }
 
 QString HistoryWindow::currentPath() const
@@ -98,22 +156,31 @@ QString HistoryWindow::currentPath() const
 void HistoryWindow::pinCurrent()
 {
     const QString path = currentPath();
-    if (!path.isEmpty())
-        emit pinRequested(QImage(path));
+    if (path.isEmpty())
+        return;
+    const QImage img(path);
+    if (!img.isNull())
+        emit pinRequested(img);
 }
 
 void HistoryWindow::copyCurrent()
 {
     const QString path = currentPath();
-    if (!path.isEmpty())
-        QGuiApplication::clipboard()->setImage(QImage(path));
+    if (path.isEmpty())
+        return;
+    const QImage img(path);
+    if (!img.isNull())
+        QGuiApplication::clipboard()->setImage(img);
 }
 
 void HistoryWindow::saveCurrent()
 {
     const QString path = currentPath();
-    if (!path.isEmpty())
-        saveImageInteractive(QImage(path), this);
+    if (path.isEmpty())
+        return;
+    const QImage img(path);
+    if (!img.isNull())
+        saveImageInteractive(img, this);
 }
 
 void HistoryWindow::deleteCurrent()

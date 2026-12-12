@@ -45,11 +45,12 @@ void WinScreenCapturer::paintCursor(QPixmap& shot, QScreen* screen)
     if (ii.hbmColor)
         DeleteObject(ii.hbmColor);
 
+    // 先按物理尺寸判断指针是否在这块屏幕上，再做整屏格式转换与 DIB 拷贝（多屏时避免无效拷贝）
+    const int w = shot.width(), h = shot.height();
+    if (x >= w || y >= h || x <= -256 || y <= -256)
+        return;
     // 用 GDI 的 DrawIconEx 画，彩色指针、反色的 I 形光标都和系统显示一致
     QImage img = shot.toImage().convertToFormat(QImage::Format_RGB32);
-    const int w = img.width(), h = img.height();
-    if (x >= w || y >= h || x <= -64 || y <= -64) // 指针不在这块屏幕上（多屏时其他屏也会走到这里）
-        return;
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth = w;

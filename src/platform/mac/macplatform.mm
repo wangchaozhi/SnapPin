@@ -4,33 +4,21 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QPointer>
 #include <QTimer>
 #include <QWidget>
 
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <ServiceManagement/ServiceManagement.h>
 
 namespace {
 
-const QString kAgentLabel = QStringLiteral("com.github.wangchaozhi.SnapPin");
+const QString kLegacyAgentLabel = QStringLiteral("com.github.wangchaozhi.SnapPin");
 
-QString agentPath()
+QString legacyAgentPath()
 {
-    return QDir::homePath() + QStringLiteral("/Library/LaunchAgents/") + kAgentLabel + QStringLiteral(".plist");
-}
-
-QString agentPlist()
-{
-    return QStringLiteral(
-               "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-               "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-               "<plist version=\"1.0\">\n<dict>\n"
-               "    <key>Label</key><string>%1</string>\n"
-               "    <key>ProgramArguments</key><array><string>%2</string></array>\n"
-               "    <key>RunAtLoad</key><true/>\n"
-               "    <key>ProcessType</key><string>Interactive</string>\n"
-               "</dict>\n</plist>\n")
-        .arg(kAgentLabel, QCoreApplication::applicationFilePath().toHtmlEscaped());
+    return QDir::homePath() + QStringLiteral("/Library/LaunchAgents/") + kLegacyAgentLabel + QStringLiteral(".plist");
 }
 
 NSWindow* nativeWindow(QWidget* w)
@@ -81,8 +69,11 @@ public:
         if (e->type() == QEvent::Show) {
             auto* w = static_cast<QWidget*>(obj);
             applyLayer(w, m_layer);
-            // Qt 在原生窗口真正显示时可能重设层级，事件循环回来后再设一次
-            QTimer::singleShot(0, w, [w, layer = m_layer] { applyLayer(w, layer); });
+            // Qt 在原生窗口真正显示时可能重设层级，事件循环回来后再设一次（若期间已隐藏则不再拉起）
+            QTimer::singleShot(0, w, [w, layer = m_layer] {
+                if (w->isVisible())
+                    applyLayer(w, layer);
+            });
         }
         return false;
     }
@@ -101,26 +92,29 @@ public:
     bool eventFilter(QObject* obj, QEvent* e) override
     {
         if (e->type() == QEvent::Show && !m_installed) {
-            m_installed = true;
             auto* w = static_cast<QWidget*>(obj);
-            QTimer::singleShot(0, w, [w] { install(w); }); // 等原生窗口建好
+            QTimer::singleShot(0, w, [this, w] {
+                if (!m_installed && install(w))
+                    m_installed = true;
+            }); // 等原生窗口建好
         }
         return false;
     }
 
 private:
-    static void install(QWidget* w)
+    static bool install(QWidget* w)
     {
         auto* content = (__bridge NSView*)reinterpret_cast<void*>(w->winId());
         NSView* frame = content.superview;
         if (!frame)
-            return;
+            return false;
         auto* effect = [[NSVisualEffectView alloc] initWithFrame:frame.bounds];
         effect.material = NSVisualEffectMaterialPopover;
         effect.blendingMode = NSVisualEffectBlendingModeBehindWindow;
         effect.state = NSVisualEffectStateActive; // 窗口失去焦点时也保持模糊
         effect.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         [frame addSubview:effect positioned:NSWindowBelow relativeTo:content];
+        return true;
     }
 
     bool m_installed = false;
@@ -140,6 +134,80 @@ public:
         }
         return false;
     }
+};
+
+QSet<quint32> g_excludedWindowIds;
+quint64 g_excludedRevision = 0;
+
+void registerExcludedWindow(QWidget* w, bool excluded)
+{
+    NSWindow* win = nativeWindow(w);
+    if (!win)
+        return;
+    win.sharingType = excluded ? NSWindowSharingNone : NSWindowSharingReadOnly;
+    const quint32 wid = quint32(win.windowNumber);
+    if (wid == 0)
+        return;
+    const bool changed = excluded ? !g_excludedWindowIds.contains(wid) : g_excludedWindowIds.contains(wid);
+    if (excluded)
+        g_excludedWindowIds.insert(wid);
+    else
+        g_excludedWindowIds.remove(wid);
+    if (changed)
+        ++g_excludedRevision;
+}
+
+class CaptureExcludeFilter : public QObject {
+public:
+    explicit CaptureExcludeFilter(QWidget* w)
+        : QObject(w)
+        , m_widget(w)
+    {
+    }
+
+    ~CaptureExcludeFilter() override
+    {
+        if (m_windowId != 0 && g_excludedWindowIds.remove(m_windowId))
+            ++g_excludedRevision;
+    }
+
+    bool eventFilter(QObject* obj, QEvent* e) override
+    {
+        if (e->type() == QEvent::Show) {
+            auto* w = static_cast<QWidget*>(obj);
+            apply(w);
+            QTimer::singleShot(0, this, [this] {
+                if (m_widget && m_widget->isVisible())
+                    apply(m_widget);
+            });
+        } else if (e->type() == QEvent::Hide) {
+            if (m_windowId != 0 && g_excludedWindowIds.remove(m_windowId))
+                ++g_excludedRevision;
+        }
+        return false;
+    }
+
+private:
+    void apply(QWidget* w)
+    {
+        NSWindow* win = nativeWindow(w);
+        if (!win)
+            return;
+        win.sharingType = NSWindowSharingNone;
+        const quint32 wid = quint32(win.windowNumber);
+        if (wid != 0) {
+            if (m_windowId != 0 && m_windowId != wid)
+                g_excludedWindowIds.remove(m_windowId);
+            m_windowId = wid;
+            if (!g_excludedWindowIds.contains(wid)) {
+                g_excludedWindowIds.insert(wid);
+                ++g_excludedRevision;
+            }
+        }
+    }
+
+    QPointer<QWidget> m_widget;
+    quint32 m_windowId = 0;
 };
 
 } // namespace
@@ -190,6 +258,26 @@ void setupFloatingWindow(QWidget* window, FloatingLayer layer)
     window->installEventFilter(new FloatingFilter(window, layer));
 }
 
+void setWindowExcludedFromCapture(QWidget* window, bool excluded)
+{
+    if (!window)
+        return;
+    if (excluded)
+        window->installEventFilter(new CaptureExcludeFilter(window));
+    if (window->testAttribute(Qt::WA_WState_Created))
+        registerExcludedWindow(window, excluded);
+}
+
+QSet<quint32> macExcludedCaptureWindowIds()
+{
+    return g_excludedWindowIds;
+}
+
+quint64 macExcludedCaptureRevision()
+{
+    return g_excludedRevision;
+}
+
 bool macAccessibilityTrusted(bool prompt)
 {
     if (AXIsProcessTrusted())
@@ -208,7 +296,8 @@ bool scrollCaptureSupported()
     return true;
 }
 
-// 开机自启：~/Library/LaunchAgents 下的 plist，登录时由 launchd 启动
+// 开机自启：使用 macOS 13+ 的 SMAppService 注册为系统登录项（系统设置 > 通用 > 登录项）
+// 旧版本写入的 ~/Library/LaunchAgents plist 在新系统上容易受后台项 / TCC 限制无法拉起，切换时顺手清理
 bool autostartSupported()
 {
     return true;
@@ -216,18 +305,26 @@ bool autostartSupported()
 
 bool autostartEnabled()
 {
-    QFile f(agentPath());
-    return f.open(QIODevice::ReadOnly) && QString::fromUtf8(f.readAll()) == agentPlist();
+    return SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
 }
 
 bool setAutostartEnabled(bool enabled)
 {
-    const QString path = agentPath();
-    if (!enabled)
-        return !QFile::exists(path) || QFile::remove(path);
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    QFile::remove(legacyAgentPath());
+
+    SMAppService* service = SMAppService.mainAppService;
+    NSError* error = nil;
+    if (enabled) {
+        if (service.status == SMAppServiceStatusEnabled)
+            return true;
+        if ([service registerAndReturnError:&error])
+            return true;
+        // 若用户曾在系统设置里手动禁用过，打开“登录项”页面以便重新允许
+        if (service.status == SMAppServiceStatusRequiresApproval)
+            [SMAppService openSystemSettingsLoginItems];
         return false;
-    return f.write(agentPlist().toUtf8()) > 0;
+    }
+    if (service.status == SMAppServiceStatusNotRegistered)
+        return true;
+    return [service unregisterAndReturnError:&error];
 }

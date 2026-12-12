@@ -33,12 +33,24 @@ QString readSecret(const QString& key)
 bool writeSecret(const QString& key, const QString& value)
 {
     NSMutableDictionary* q = query(key);
-    SecItemDelete((__bridge CFDictionaryRef)q);
-    if (value.isEmpty())
-        return true;
+    if (value.isEmpty()) {
+        const OSStatus st = SecItemDelete((__bridge CFDictionaryRef)q);
+        return st == errSecSuccess || st == errSecItemNotFound;
+    }
     const QByteArray utf8 = value.toUtf8();
-    q[(__bridge id)kSecValueData] = [NSData dataWithBytes:utf8.constData() length:NSUInteger(utf8.size())];
-    q[(__bridge id)kSecAttrLabel] = [NSString stringWithFormat:@"SnapPin: %@", key.toNSString()];
+    NSData* data = [NSData dataWithBytes:utf8.constData() length:NSUInteger(utf8.size())];
+    NSString* label = [NSString stringWithFormat:@"SnapPin: %@", key.toNSString()];
+    NSDictionary* attrs = @{
+        (__bridge id)kSecValueData: data,
+        (__bridge id)kSecAttrLabel: label,
+    };
+    const OSStatus updated = SecItemUpdate((__bridge CFDictionaryRef)q, (__bridge CFDictionaryRef)attrs);
+    if (updated == errSecSuccess)
+        return true;
+    if (updated != errSecItemNotFound)
+        return false;
+    q[(__bridge id)kSecValueData] = data;
+    q[(__bridge id)kSecAttrLabel] = label;
     return SecItemAdd((__bridge CFDictionaryRef)q, nullptr) == errSecSuccess;
 }
 

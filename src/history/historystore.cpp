@@ -22,16 +22,21 @@ void HistoryStore::add(const QImage& image)
     const QString path = QDir(m_dir).filePath(
         QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss_zzz")) + QStringLiteral(".png"));
 
-    // 4K PNG 编码要上百毫秒，不阻塞界面
+    // 4K PNG 编码要上百毫秒，不阻塞界面；先写临时文件再原子重命名，避免读到半截 PNG
     QPointer<HistoryStore> self(this);
     QThreadPool::globalInstance()->start([self, image, path] {
-        image.save(path, "PNG");
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [self] {
-            if (self) {
-                self->prune();
-                emit self->changed();
-            }
-        }, Qt::QueuedConnection);
+        const QString tmp = path + QStringLiteral(".tmp");
+        const bool ok = image.save(tmp, "PNG") && QFile::rename(tmp, path);
+        if (!ok)
+            QFile::remove(tmp);
+        if (QCoreApplication* app = QCoreApplication::instance()) {
+            QMetaObject::invokeMethod(app, [self, ok] {
+                if (self && ok) {
+                    self->prune();
+                    emit self->changed();
+                }
+            }, Qt::QueuedConnection);
+        }
     });
 }
 

@@ -21,8 +21,10 @@ constexpr int kWidthHintMs = 900;   // 滚轮调粗细后，光标处的粗细�
 constexpr qreal kMinWidth = 1;
 constexpr qreal kMaxWidth = 30;
 constexpr int kRegionHistoryMax = 20;
-constexpr int kMinImageRegion = 8; // 从截图像素识别出的框，比这还小（逻辑像素）的不用
-constexpr int kBlockGap = 8; // 内容块之间的空白超过它（逻辑像素）才算分开的两块
+constexpr int kMinLineLength = 24;      // 图像识别里算作直边框的最短边长（逻辑像素）
+constexpr int kMinImageRegion = 20;     // 从截图像素识别出的框，宽或高比这还小（逻辑像素）的不用
+constexpr qint64 kMinImageRegionArea = 32 * 32; // 面积比这还小（逻辑像素²）的零碎小图标 / 噪点不用
+constexpr int kBlockGap = 12;           // 内容块之间的空白超过它（逻辑像素）才算分开的两块
 constexpr int kHoverSettleMs = 150; // 光标还在当前框里时，新识别到的框要稳定这么久才切换
 constexpr int kSnapDistance = 5; // 拖动选区边时，离窗口 / 控件边缘这么近就吸附过去（逻辑像素）
 const QString kRegionHistoryKey = QStringLiteral("capture/regionHistory");
@@ -190,13 +192,17 @@ QRect OverlayWindow::windowAt(const QPoint& pos) const
     // 远程桌面、虚拟机里的界面没有窗口 / 控件信息也能细到按钮、输入框
     const qreal dpr = m_shot.devicePixelRatio();
     if (!m_imageRegions)
-        m_imageRegions = std::make_unique<ImageRegionDetector>(m_shotImage, 16, qRound(kBlockGap * dpr));
+        m_imageRegions = std::make_unique<ImageRegionDetector>(m_shotImage, qRound(kMinLineLength * dpr),
+                                                               qRound(kBlockGap * dpr), dpr);
     const QRect bestPhys = QRectF(best.x() * dpr, best.y() * dpr, best.width() * dpr, best.height() * dpr).toRect();
-    const QRect phys = m_imageRegions->elementAt((QPointF(pos) * dpr).toPoint(), bestPhys);
+    const QRect phys = m_imageRegions->elementAt((QPointF(pos) * dpr).toPoint(), bestPhys,
+                                                 qRound(kMinImageRegion * dpr),
+                                                 qRound64(kMinImageRegionArea * dpr * dpr));
     if (!phys.isEmpty()) {
         const QRect r = QRectF(phys.x() / dpr, phys.y() / dpr, (phys.right() + 1) / dpr - phys.x() / dpr,
                                (phys.bottom() + 1) / dpr - phys.y() / dpr).toRect() & best;
         if (r.contains(pos) && r.width() >= kMinImageRegion && r.height() >= kMinImageRegion
+            && qint64(r.width()) * r.height() >= kMinImageRegionArea
             && qint64(r.width()) * r.height() < qint64(best.width()) * best.height())
             best = r;
     }
@@ -284,6 +290,27 @@ void OverlayWindow::setHover(const QRect& r)
 void OverlayWindow::setSelection(const QRect& r)
 {
     m_selection = r;
+    // 只有选区真正跨出本屏时才按需拼接多屏大图，避免单屏截图白白分配上百 MB
+    if (m_peers.size() > 1 && m_composite.isNull() && !r.isEmpty() && !rect().contains(r)) {
+        QRect all;
+        for (const OverlayWindow* peer : m_peers)
+            all |= peer->m_screen->geometry();
+        const qreal dpr = m_shot.devicePixelRatio();
+        QPixmap composite((QSizeF(all.size()) * dpr).toSize());
+        composite.setDevicePixelRatio(dpr);
+        composite.fill(Qt::black);
+        {
+            QPainter p(&composite);
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            for (const OverlayWindow* peer : std::as_const(m_peers)) {
+                const QRect g = peer->m_screen->geometry();
+                p.drawPixmap(QRect(g.topLeft() - all.topLeft(), g.size()), peer->m_shot);
+            }
+        }
+        m_composite = composite;
+        m_renderCtx.source = &m_composite;
+        m_renderCtx.origin = all.topLeft() - m_screen->geometry().topLeft();
+    }
     updateToolbarGeometry();
     update();
 }
@@ -430,27 +457,6 @@ void OverlayWindow::becomeLead()
         peer->setHover({});
         peer->update();
     }
-    if (!m_composite.isNull())
-        return;
-    // 把所有屏幕的截图按本屏的缩放比例拼成一张，标注（马赛克、橡皮擦）和出图都从它取
-    QRect all;
-    for (const OverlayWindow* peer : std::as_const(m_peers))
-        all |= peer->m_screen->geometry();
-    const qreal dpr = m_shot.devicePixelRatio();
-    QPixmap composite((QSizeF(all.size()) * dpr).toSize());
-    composite.setDevicePixelRatio(dpr);
-    composite.fill(Qt::black);
-    {
-        QPainter p(&composite);
-        p.setRenderHint(QPainter::SmoothPixmapTransform);
-        for (const OverlayWindow* peer : std::as_const(m_peers)) {
-            const QRect g = peer->m_screen->geometry();
-            p.drawPixmap(QRect(g.topLeft() - all.topLeft(), g.size()), peer->m_shot);
-        }
-    }
-    m_composite = composite;
-    m_renderCtx.source = &m_composite;
-    m_renderCtx.origin = all.topLeft() - m_screen->geometry().topLeft();
 }
 
 void OverlayWindow::releaseLead()
@@ -901,11 +907,15 @@ void OverlayWindow::keyPressEvent(QKeyEvent* e)
     }
     if (m_state->canNudgeSelection()) {
         QRect r = m_selection;
-        if (e->modifiers() & Qt::ShiftModifier) // Shift+方向键：调整大小
+        const QRect b = bounds();
+        if (e->modifiers() & Qt::ShiftModifier) { // Shift+方向键：调整大小
             r.setBottomRight(r.bottomRight() + d);
-        else
+            r &= b;
+        } else {
             r.translate(d);
-        r &= bounds();
+            r.moveLeft(qBound(b.left(), r.left(), qMax(b.left(), b.right() - r.width() + 1)));
+            r.moveTop(qBound(b.top(), r.top(), qMax(b.top(), b.bottom() - r.height() + 1)));
+        }
         if (!r.isEmpty())
             setSelection(r);
     } else if (!hasSelection()) {

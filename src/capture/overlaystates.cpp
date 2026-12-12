@@ -116,8 +116,8 @@ void SelectingState::mouseMove(QMouseEvent* e)
     // 起点和光标两侧的边都吸附到附近的窗口 / 控件边缘（包含光标所在像素）
     const bool right = pos.x() >= m_anchor.x();
     const bool down = pos.y() >= m_anchor.y();
-    const int ax = w->snap(m_anchor.x(), Qt::Horizontal, !right, pos);
-    const int ay = w->snap(m_anchor.y(), Qt::Vertical, !down, pos);
+    const int ax = w->snap(m_anchor.x(), Qt::Horizontal, !right, m_anchor);
+    const int ay = w->snap(m_anchor.y(), Qt::Vertical, !down, m_anchor);
     const int px = w->snap(pos.x(), Qt::Horizontal, right, pos);
     const int py = w->snap(pos.y(), Qt::Vertical, down, pos);
     QRect r = QRect(QPoint(ax, ay), QPoint(px, py)).normalized();

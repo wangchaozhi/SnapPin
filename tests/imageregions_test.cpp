@@ -166,5 +166,24 @@ int main(int argc, char** argv)
     ImageRegionDetector lt(list);
     const QRect line = lt.elementAt({60, 25}, list.rect());
     check("left-aligned lines not merged", line.bottom() < 40, line);
+
+    // 面板里的极小文字 / 图标被最小尺寸门槛过滤后，应退回到外层面板而不是返回空或跳到极小框
+    const QRect fallback = e.elementAt({60, 104}, all, 20, 32 * 32);
+    expect("tiny block falls back to panel", fallback, QRect(QPoint(20, 20), QPoint(520, 320)));
+
+    // 2x 高分屏缩放：物理像素放大两倍后，8×8 逻辑像素的小框不会被当成控件，正常按钮仍能识别
+    QImage hidpi(800, 600, QImage::Format_RGB32);
+    hidpi.fill(Qt::white);
+    QPainter hp(&hidpi);
+    hp.setPen(QColor(0xE0, 0xE0, 0xE0));
+    hp.drawRect(40, 40, 600, 400);             // 面板：逻辑 300×200
+    hp.fillRect(80, 80, 16, 16, Qt::black);    // 逻辑 8×8 的小点，不应被单独框出
+    hp.fillRect(200, 80, 200, 60, QColor(0, 120, 215)); // 逻辑 100×30 的按钮
+    hp.end();
+    ImageRegionDetector hd(hidpi, 48, 24, 2.0);
+    const QRect hdTiny = hd.elementAt({88, 88}, hidpi.rect(), 40, 64 * 64);
+    expect("hidpi tiny dot falls back to panel", hdTiny, QRect(QPoint(40, 40), QPoint(640, 440)));
+    const QRect hdBtn = hd.elementAt({300, 110}, hidpi.rect(), 40, 64 * 64);
+    expect("hidpi button", hdBtn, QRect(QPoint(199, 79), QPoint(400, 140)));
     return failures ? 1 : 0;
 }

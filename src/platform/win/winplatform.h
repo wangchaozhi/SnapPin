@@ -42,12 +42,6 @@ private:
 class WinWindowFinder : public IWindowFinder {
 public:
     QList<DetectedWindow> windowsOnScreen(QScreen* screen) override;
-    void requestElements(QObject* context, ElementsCallback onReady) override;
-    void setElementDetection(bool enabled) override { m_elementDetection = enabled; }
-
-private:
-    QList<HWND> m_topLevels; // 最近一次枚举的顶层窗口，下标即 group
-    bool m_elementDetection = true;
 };
 
 class WinHotkeyManager : public IHotkeyManager, public QAbstractNativeEventFilter {
@@ -89,6 +83,3 @@ bool isInvisibleOverlayWindow(HWND hwnd);
 // 屏幕在虚拟桌面中的物理像素矩形（进程为 Per-Monitor DPI Aware V2，Win32 坐标即物理像素）
 QRect physicalScreenRect(QScreen* screen);
 HMONITOR monitorHandle(QScreen* screen);
-
-// 在当前线程（需已初始化 COM）用 UI Automation 收集窗口内可见控件的物理像素矩形
-QList<QRect> collectUiaElements(HWND hwnd, int maxCount);

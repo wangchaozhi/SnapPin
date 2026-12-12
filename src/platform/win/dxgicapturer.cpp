@@ -2,8 +2,10 @@
 
 #include "platform/hdrtonemap.h"
 
+#include <QGuiApplication>
 #include <QImage>
 #include <QScreen>
+#include <algorithm>
 #include <vector>
 
 #include <d3d11.h>
@@ -131,6 +133,15 @@ QPixmap DxgiScreenCapturer::grab(QScreen* screen)
 
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (!out) {
+            // 清理已拔出或句柄失效的显示器缓存，避免常驻期间泄漏 D3D11 设备和整屏图像
+            QList<HMONITOR> active;
+            for (QScreen* s : QGuiApplication::screens()) {
+                if (HMONITOR h = monitorHandle(s))
+                    active.append(h);
+            }
+            m_outputs.erase(std::remove_if(m_outputs.begin(), m_outputs.end(),
+                                           [&](const OutputPtr& o) { return !active.contains(o->monitor); }),
+                            m_outputs.end());
             auto created = std::make_unique<Output>();
             if (!createDuplication(monitor, *created))
                 return {};

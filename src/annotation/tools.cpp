@@ -214,7 +214,7 @@ public:
         edit->setLineWrapMode(QPlainTextEdit::NoWrap);
         edit->document()->setDocumentMargin(0);
         edit->move(pos.toPoint() - QPoint(2, 2));
-        QObject::connect(edit, &QPlainTextEdit::textChanged, edit, [this] { fitEditor(); });
+        QObject::connect(edit, &QPlainTextEdit::textChanged, this, [this] { fitEditor(); });
         edit->installEventFilter(this);
         m_editor = edit;
         applyEditorStyle();
@@ -254,9 +254,16 @@ private:
     void applyEditorStyle()
     {
         m_editor->setFont(TextShape::fontFor(m_style));
-        m_editor->setStyleSheet(QStringLiteral("QPlainTextEdit{background:rgba(255,255,255,40);color:%1;"
-                                               "border:1px dashed %1;padding:0px;}")
-                                    .arg(m_style.color.name()));
+        if (m_style.fill) {
+            const QColor fg = qGray(m_style.color.rgb()) > 160 ? Qt::black : Qt::white;
+            m_editor->setStyleSheet(QStringLiteral("QPlainTextEdit{background:%1;color:%2;"
+                                                   "border:1px dashed %2;padding:2px 4px;border-radius:3px;}")
+                                        .arg(m_style.color.name(), fg.name()));
+        } else {
+            m_editor->setStyleSheet(QStringLiteral("QPlainTextEdit{background:rgba(255,255,255,40);color:%1;"
+                                                   "border:1px dashed %1;padding:0px;}")
+                                        .arg(m_style.color.name()));
+        }
         fitEditor();
     }
     void fitEditor()

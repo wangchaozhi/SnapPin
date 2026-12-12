@@ -126,14 +126,26 @@ bool PpOcrEngine::load(QString* error)
         options.SetIntraOpNumThreads(std::clamp(QThread::idealThreadCount() / 2, 1, 4));
         options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
         const QString modelDir = findModelDir();
-        const QByteArray detModel = modelDir.isEmpty() ? QByteArray() : readFile(modelDir + QStringLiteral("/det.onnx"));
-        const QByteArray recModel = modelDir.isEmpty() ? QByteArray() : readFile(modelDir + QStringLiteral("/rec.onnx"));
-        if (detModel.isEmpty() || recModel.isEmpty()) {
+        if (modelDir.isEmpty()) {
             *error = QStringLiteral("找不到文字识别模型");
             return false;
         }
-        impl->det = std::make_unique<Ort::Session>(impl->env, detModel.constData(), size_t(detModel.size()), options);
-        impl->rec = std::make_unique<Ort::Session>(impl->env, recModel.constData(), size_t(recModel.size()), options);
+        {
+            const QByteArray detModel = readFile(modelDir + QStringLiteral("/det.onnx"));
+            if (detModel.isEmpty()) {
+                *error = QStringLiteral("找不到文字识别模型");
+                return false;
+            }
+            impl->det = std::make_unique<Ort::Session>(impl->env, detModel.constData(), size_t(detModel.size()), options);
+        }
+        {
+            const QByteArray recModel = readFile(modelDir + QStringLiteral("/rec.onnx"));
+            if (recModel.isEmpty()) {
+                *error = QStringLiteral("找不到文字识别模型");
+                return false;
+            }
+            impl->rec = std::make_unique<Ort::Session>(impl->env, recModel.constData(), size_t(recModel.size()), options);
+        }
 
         // 字典存在识别模型的元数据里，每行一个字符；末尾再补一个空格（PaddleOCR 的 use_space_char）
         Ort::AllocatorWithDefaultOptions alloc;
@@ -247,9 +259,11 @@ QList<OcrFragment> PpOcrEngine::Impl::recognizeBoxes(const QImage& rgb, const QL
 {
     QList<QImage> crops;
     for (const QRect& box : boxes) {
-        QImage crop = rgb.copy(box).convertToFormat(QImage::Format_RGB888);
-        if (crop.height() >= crop.width() * 1.5) // 竖排文字转成横排再识别
+        QImage crop = rgb.copy(box);
+        if (crop.height() >= crop.width() * 1.5) // 竖排文字转成横排再识别；transformed 会转成 32 位，必须在其后再转 RGB888
             crop = crop.transformed(QTransform().rotate(-90));
+        if (crop.format() != QImage::Format_RGB888)
+            crop = crop.convertToFormat(QImage::Format_RGB888);
         crops << crop;
     }
     std::vector<int> order(crops.size());

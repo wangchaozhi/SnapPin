@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 # 发布构建由 CI 根据 tag（v1.2.3）传入版本号
-set(SNAPPIN_VERSION "0.2.41" CACHE STRING "Application version")
+set(SNAPPIN_VERSION "0.2.42" CACHE STRING "Application version")
 # 自动更新从这个仓库的 GitHub Releases 获取新版本
 set(SNAPPIN_GITHUB_REPO "wangchaozhi/SnapPin" CACHE STRING "owner/repo for update checks")
 # 版本号错了自动更新会反复提示，宁可构建失败
@@ -76,7 +76,6 @@ if(WIN32)
         src/platform/win/wincapturer.cpp
         src/platform/win/dxgicapturer.cpp
         src/platform/win/winwindowfinder.cpp
-        src/platform/win/uiaelements.cpp
         src/platform/win/winhotkeymanager.cpp
         src/platform/win/winwheelthrottle.cpp
         src/translate/secretstore_win.cpp
@@ -319,7 +318,7 @@ if(APPLE)
     endif()
     target_link_libraries(SnapPin PRIVATE
         "-framework AppKit" "-framework ApplicationServices" "-framework Carbon"
-        "-framework CoreGraphics" "-framework ScreenCaptureKit"
+        "-framework CoreGraphics" "-framework ScreenCaptureKit" "-framework ServiceManagement"
     )
 endif()
 

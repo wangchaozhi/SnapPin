@@ -4,16 +4,35 @@
 
 namespace {
 
-// 中日文字和全角标点。韩文词之间本来就有空格，不算在内
-bool isCjk(QChar c)
+// 中日文字和全角标点。韩文词之间本来就有空格，不算在内；排除 emoji 等非汉字的增补平面字符
+bool isCjkCodePoint(char32_t u)
 {
-    const ushort u = c.unicode();
-    return (u >= 0x3000 && u <= 0x30FF)     // 中日标点、假名
-           || (u >= 0x3400 && u <= 0x4DBF)  // 扩展 A
-           || (u >= 0x4E00 && u <= 0x9FFF)  // 基本汉字
-           || (u >= 0xF900 && u <= 0xFAFF)  // 兼容汉字
-           || (u >= 0xFF00 && u <= 0xFFEF)  // 全角字符
-           || c.isHighSurrogate() || c.isLowSurrogate(); // 扩展 B 及以后
+    return (u >= 0x3000 && u <= 0x30FF)       // 中日标点、假名
+           || (u >= 0x3400 && u <= 0x4DBF)    // 扩展 A
+           || (u >= 0x4E00 && u <= 0x9FFF)    // 基本汉字
+           || (u >= 0xF900 && u <= 0xFAFF)    // 兼容汉字
+           || (u >= 0xFF00 && u <= 0xFFEF)    // 全角字符
+           || (u >= 0x20000 && u <= 0x3FFFF); // 扩展 B 及以后汉字区
+}
+
+bool endsWithCjk(const QString& s)
+{
+    if (s.isEmpty())
+        return false;
+    const QChar last = s.back();
+    if (last.isLowSurrogate() && s.size() >= 2 && s.at(s.size() - 2).isHighSurrogate())
+        return isCjkCodePoint(QChar::surrogateToUcs4(s.at(s.size() - 2), last));
+    return isCjkCodePoint(last.unicode());
+}
+
+bool startsWithCjk(const QString& s, qsizetype pos = 0)
+{
+    if (pos < 0 || pos >= s.size())
+        return false;
+    const QChar first = s.at(pos);
+    if (first.isHighSurrogate() && pos + 1 < s.size() && s.at(pos + 1).isLowSurrogate())
+        return isCjkCodePoint(QChar::surrogateToUcs4(first, s.at(pos + 1)));
+    return isCjkCodePoint(first.unicode());
 }
 
 struct Line {
@@ -37,8 +56,8 @@ QString tidyCjkSpacing(const QString& text)
         qsizetype j = i;
         while (j < text.size() && (text.at(j) == QLatin1Char(' ') || text.at(j) == QLatin1Char('\t')))
             ++j;
-        const bool cjkLeft = !out.isEmpty() && isCjk(out.back());
-        const bool cjkRight = j < text.size() && isCjk(text.at(j));
+        const bool cjkLeft = endsWithCjk(out);
+        const bool cjkRight = startsWithCjk(text, j);
         if (!(cjkLeft && cjkRight))
             out += text.mid(i, j - i);
         i = j - 1;
@@ -79,7 +98,7 @@ QString assembleOcrText(QList<OcrFragment> fragments)
         QString row;
         for (const OcrFragment& f : l.items) {
             const QString t = f.text.trimmed();
-            if (!row.isEmpty() && !(isCjk(row.back()) && isCjk(t.front())))
+            if (!row.isEmpty() && !(endsWithCjk(row) && startsWithCjk(t)))
                 row += QLatin1Char(' ');
             row += t;
         }

@@ -11,7 +11,8 @@
 class ImageRegionDetector {
 public:
     // blockGap：内容块之间至少要隔开多少像素的空白才算两块（字间距、行距比它小，会并成一块）
-    explicit ImageRegionDetector(const QImage& image, int minLineLength = 16, int blockGap = 10);
+    // scale：设备像素比（devicePixelRatio），用于按逻辑像素换算内部阈值
+    explicit ImageRegionDetector(const QImage& image, int minLineLength = 16, int blockGap = 10, qreal scale = 1.0);
 
     // 包含 p 的、四边都由足够长的直线边缘围成的最小矩形（含边框线本身）。
     // 找不到时返回空矩形；一直扩到图像边缘的也视为没找到
@@ -19,8 +20,9 @@ public:
 
     // 在 bounds（通常是光标下的窗口 / 控件）里找光标下最细的元素：
     // 先找边框围成的矩形，再在里面按空白把文字段落、图标、图片这类没有边框的内容切成块。
-    // 只有真的和旁边的内容分开了才算一块，单个按钮里的文字不会代替按钮本身。找不到时返回空矩形
-    QRect elementAt(const QPoint& p, const QRect& bounds) const;
+    // 只有真的和旁边的内容分开了才算一块，单个按钮里的文字不会代替按钮本身。找不到时返回空矩形。
+    // minRegionSide / minRegionArea（物理像素）：比这更小的局部块会被忽略，退回到外层容器
+    QRect elementAt(const QPoint& p, const QRect& bounds, int minRegionSide = 0, qint64 minRegionArea = 0) const;
 
 private:
     // 横向边缘：第 y 行与 y+1 行之间颜色突变；纵向边缘：第 x 列与 x+1 列之间
@@ -48,10 +50,13 @@ private:
     bool rowHasContent(int y, int x0, int x1) const;
     bool colHasContent(int x, int y0, int y1) const;
 
+    int px(int logical) const { return qMax(1, qRound(logical * m_scale)); }
+
     QImage m_img; // RGB32
     int m_w = 0, m_h0 = 0;
     int m_minLen;
     int m_gap;
+    qreal m_scale = 1.0;
     std::vector<uint8_t> m_h, m_v;
     std::vector<uint16_t> m_rowPre, m_colPre; // 每行 / 每列的内容前缀和
     std::vector<uint32_t> m_edgeSat, m_strongSat; // 短边缘 / 短的强边缘的积分图，(w+1)×(h+1)

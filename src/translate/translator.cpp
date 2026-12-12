@@ -11,6 +11,7 @@
 #include <QPushButton>
 #include <QPointer>
 #include <QSettings>
+#include <memory>
 
 namespace {
 const QString kTargetKey = QStringLiteral("translate/target");
@@ -100,23 +101,45 @@ void Translator::translate(const QStringList& texts, const QString& target, QWid
         onDone(result);
         return;
     }
-    result.engine = m_engine->name();
-    result.host = m_engine->remoteHost();
-    result.error = m_engine->setupError();
+    QPointer<QObject> guard(context);
+    QPointer<TranslationEngine> engine(m_engine);
+    result.engine = engine->name();
+    result.host = engine->remoteHost();
+    result.error = engine->setupError();
     if (!result.error.isEmpty()) {
         onDone(result);
         return;
     }
     if (!askConsent(dialogParent)) {
+        if (!guard)
+            return;
         result.error = tr("已取消：没有同意把文字发送到 %1").arg(result.host);
         onDone(result);
         return;
     }
+    // 弹窗期间窗口可能已关闭，或用户在设置里切换了翻译引擎
+    if (!guard)
+        return;
+    if (!engine || engine != m_engine) {
+        result.error = tr("翻译设置已更改，请重试");
+        onDone(result);
+        return;
+    }
     const QString lang = resolveTargetLanguage(target, texts.join(QLatin1Char('\n')));
-    QPointer<QObject> guard(context);
-    m_engine->translate(texts, lang, [guard, onDone, result](const QStringList& out, const QString& error) mutable {
-        if (!guard)
+    auto settled = std::make_shared<bool>(false);
+    // 若请求进行中切换了引擎（configure 删除旧引擎），立刻回调错误，避免界面一直卡在“正在翻译…”
+    QMetaObject::Connection cancelConn = connect(engine, &QObject::destroyed, this, [guard, onDone, result, settled]() mutable {
+        if (*settled || !guard)
             return;
+        *settled = true;
+        result.error = tr("翻译设置已更改，请重试");
+        onDone(result);
+    });
+    engine->translate(texts, lang, [guard, onDone, result, settled, cancelConn](const QStringList& out, const QString& error) mutable {
+        QObject::disconnect(cancelConn);
+        if (*settled || !guard)
+            return;
+        *settled = true;
         result.texts = out;
         result.error = error;
         onDone(result);
