@@ -37,7 +37,7 @@ QString assetSuffix()
 #if defined(Q_OS_WIN)
     return QStringLiteral("-windows-x64.zip");
 #elif defined(Q_OS_MACOS)
-    return QStringLiteral("-macos-arm64.zip"); // 只有 Apple 芯片版本
+    return QStringLiteral("-macos-arm64.dmg"); // 只有 Apple 芯片版本
 #elif defined(Q_OS_LINUX) && defined(Q_PROCESSOR_X86_64)
     return QStringLiteral("-linux-x86_64.AppImage");
 #else
@@ -263,12 +263,19 @@ QString bundlePath()
 // - 新包必须满足当前程序的签名要求（同一证书、同一 bundle ID），系统权限才能延续，也防止被替换成别人签名的程序
 // 注意：脚本里不能有以 # 开头的行（shebang 除外），MSVC 会把 #ifdef 排除的原始字符串里的这种行当作预处理指令
 const char* const kInstallScript = R"SH(#!/bin/sh
-pid=$1; zip=$2; app=$3
-dir=$(dirname "$zip")
+pid=$1; pkg=$2; app=$3
+dir=$(dirname "$pkg")
 staging="$dir/staging"
+mnt="$dir/dmg-mount"
 backup="${app%.app}.old-update.app"
 exec >"$dir/update.log" 2>&1
-fail() { echo "failed $(date): $*"; rm -rf "$staging" "$zip"; open "$app"; exit 1; }
+cleanup_mount() {
+    if [ -d "$mnt" ]; then
+        hdiutil detach "$mnt" -quiet 2>/dev/null || hdiutil detach "$mnt" -force -quiet 2>/dev/null || true
+        rm -rf "$mnt"
+    fi
+}
+fail() { echo "failed $(date): $*"; cleanup_mount; rm -rf "$staging" "$pkg"; open "$app"; exit 1; }
 
 i=0
 while kill -0 "$pid" 2>/dev/null; do
@@ -277,9 +284,23 @@ while kill -0 "$pid" 2>/dev/null; do
 done
 
 rm -rf "$staging"
-ditto -x -k "$zip" "$staging" || fail "cannot extract $zip"
+mkdir -p "$staging"
+case "$pkg" in
+    *.dmg)
+        cleanup_mount
+        mkdir -p "$mnt"
+        hdiutil attach "$pkg" -nobrowse -readonly -mountpoint "$mnt" >/dev/null || fail "cannot mount $pkg"
+        src=$(find "$mnt" -maxdepth 1 -name '*.app' | head -n 1)
+        [ -n "$src" ] || fail "no .app in $pkg"
+        ditto "$src" "$staging/$(basename "$src")" || fail "cannot copy .app from $pkg"
+        cleanup_mount
+        ;;
+    *)
+        ditto -x -k "$pkg" "$staging" || fail "cannot extract $pkg"
+        ;;
+esac
 new=$(find "$staging" -maxdepth 1 -name '*.app' | head -n 1)
-[ -n "$new" ] || fail "no .app in $zip"
+[ -n "$new" ] || fail "no .app in $pkg"
 xattr -dr com.apple.quarantine "$new" 2>/dev/null
 req=$(codesign -d -r- "$app" 2>/dev/null | sed -n 's/^designated => //p')
 [ -n "$req" ] || fail "cannot read designated requirement of $app"
@@ -292,7 +313,7 @@ if ! mv "$new" "$app"; then
     mv "$backup" "$app"
     fail "cannot install new version, rolled back"
 fi
-rm -rf "$backup" "$staging" "$zip"
+rm -rf "$backup" "$staging" "$pkg"
 echo "updated $(date)"
 open "$app"
 )SH";
