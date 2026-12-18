@@ -241,6 +241,7 @@ private:
                 "#RecPillBtn{color:#d8dce4;background:#2f3239;border:1px solid #41454f;border-radius:7px;"
                 "  padding:4px 10px;font-size:12px;font-weight:500;}"
                 "#RecPillBtn:hover{background:#3a3e47;}"
+                "#RecPillBtn:checked{color:#ffffff;background:rgba(51,112,255,0.28);border-color:#3370ff;}"
                 "#RecDimText{color:#9aa0ab;font-size:11px;font-family:Menlo,Consolas,monospace;}"
                 "#RecStartBtn{color:#ffffff;background:#f53f3f;border:none;border-radius:8px;"
                 "  padding:5px 14px;font-size:12px;font-weight:600;}"
@@ -273,6 +274,7 @@ private:
                 "#RecPillBtn{color:#1f2329;background:#f4f5f8;border:1px solid #dcdfe8;border-radius:7px;"
                 "  padding:4px 10px;font-size:12px;font-weight:500;}"
                 "#RecPillBtn:hover{background:#e9ecf2;}"
+                "#RecPillBtn:checked{color:#3370ff;background:rgba(51,112,255,0.12);border-color:#3370ff;}"
                 "#RecDimText{color:#646a73;font-size:11px;font-family:Menlo,Consolas,monospace;}"
                 "#RecStartBtn{color:#ffffff;background:#f54a45;border:none;border-radius:8px;"
                 "  padding:5px 14px;font-size:12px;font-weight:600;}"
@@ -450,6 +452,18 @@ void RecordCaptureSession::createUi()
         updateFpsUi();
     });
 
+    m_cursorBtn = new QPushButton(readyPage);
+    m_cursorBtn->setObjectName(QStringLiteral("RecPillBtn"));
+    m_cursorBtn->setCheckable(true);
+    m_cursorBtn->setChecked(m_recordCursor);
+    m_cursorBtn->setCursor(Qt::PointingHandCursor);
+    m_cursorBtn->setFocusPolicy(Qt::NoFocus);
+    m_cursorBtn->setToolTip(tr("开启或关闭录制鼠标指针"));
+    connect(m_cursorBtn, &QPushButton::toggled, this, [this](bool on) {
+        m_recordCursor = on;
+        updateCursorUi();
+    });
+
     m_sizeLabel = new QLabel(QStringLiteral("%1×%2").arg(m_globalRect.width()).arg(m_globalRect.height()), readyPage);
     m_sizeLabel->setObjectName(QStringLiteral("RecDimText"));
 
@@ -469,6 +483,7 @@ void RecordCaptureSession::createUi()
 
     readyLay->addWidget(segBox);
     readyLay->addWidget(m_fpsBtn);
+    readyLay->addWidget(m_cursorBtn);
     readyLay->addWidget(m_sizeLabel);
     readyLay->addWidget(makeVLine(readyPage));
     readyLay->addWidget(startBtn);
@@ -573,6 +588,7 @@ void RecordCaptureSession::createUi()
     m_stack->addWidget(donePage);
 
     updateFormatUi();
+    updateCursorUi();
     m_stack->setCurrentIndex(0);
 }
 
@@ -606,6 +622,13 @@ void RecordCaptureSession::updateFpsUi()
 {
     const int fps = (m_format == Format::Mp4) ? m_mp4Fps : m_gifFps;
     m_fpsBtn->setText(QStringLiteral("%1 FPS").arg(fps));
+    if (m_bar && m_bar->isVisible())
+        m_bar->adjustSize();
+}
+
+void RecordCaptureSession::updateCursorUi()
+{
+    m_cursorBtn->setText(m_recordCursor ? tr("鼠标 开") : tr("鼠标 关"));
     if (m_bar && m_bar->isVisible())
         m_bar->adjustSize();
 }
@@ -727,10 +750,12 @@ void RecordCaptureSession::captureTick()
     if (m_state != State::Recording || !m_screen)
         return;
 
-    const QPixmap shot = m_capturer->grab(m_screen);
+    QPixmap shot = m_capturer->grab(m_screen);
     const QRect r = m_physRect & QRect(QPoint(0, 0), shot.size());
     if (r.isEmpty())
         return;
+    if (m_recordCursor)
+        m_capturer->paintCursor(shot, m_screen);
 
     const qint64 nowMs = m_accumulatedMs + m_clock.elapsed();
     const int defaultDelay = std::max(16, 1000 / m_activeFps);

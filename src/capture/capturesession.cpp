@@ -5,7 +5,9 @@
 #include <QCursor>
 #include <QGuiApplication>
 #include <QPainter>
+#include <QPointer>
 #include <QScreen>
+#include <QTimer>
 
 CaptureSession::CaptureSession(IScreenCapturer* capturer, IWindowFinder* finder, QObject* parent)
     : QObject(parent)
@@ -81,16 +83,33 @@ OverlayWindow* CaptureSession::addOverlay(QScreen* screen, const QPixmap& shot, 
     return w;
 }
 
+void CaptureSession::cancel()
+{
+    closeAll();
+}
+
 void CaptureSession::showAll(OverlayWindow* active)
 {
-    for (OverlayWindow* w : std::as_const(m_overlays))
-        w->show();
     if (!active && !m_overlays.isEmpty())
         active = m_overlays.first();
+    // 先显示非活跃屏，最后显示并激活光标所在屏幕，避免副屏按快捷键后焦点被主屏抢走
+    for (OverlayWindow* w : std::as_const(m_overlays)) {
+        if (w != active)
+            w->show();
+    }
     if (active) {
+        active->show();
         active->raise();
         active->activateWindow();
         active->setFocus();
+        QPointer<OverlayWindow> guard(active);
+        QTimer::singleShot(0, active, [guard] {
+            if (guard && guard->isVisible()) {
+                guard->raise();
+                guard->activateWindow();
+                guard->setFocus();
+            }
+        });
     }
 }
 

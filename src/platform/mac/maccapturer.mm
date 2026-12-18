@@ -1,9 +1,12 @@
 #include "macplatform.h"
 
+#include <QCursor>
 #include <QDateTime>
 #include <QImage>
+#include <QPainter>
 #include <QScreen>
 
+#import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 
@@ -143,4 +146,54 @@ QPixmap MacScreenCapturer::grab(QScreen* screen)
     QPixmap pixmap = QPixmap::fromImage(std::move(image));
     pixmap.setDevicePixelRatio(dpr);
     return pixmap;
+}
+
+void MacScreenCapturer::paintCursor(QPixmap& shot, QScreen* screen)
+{
+    if (shot.isNull() || !screen)
+        return;
+    const QRect geom = screen->geometry();
+    const QPoint cursorGlobal = QCursor::pos();
+    if (!geom.adjusted(-64, -64, 64, 64).contains(cursorGlobal))
+        return;
+
+    @autoreleasepool {
+        NSCursor* cursor = [NSCursor currentSystemCursor];
+        if (!cursor)
+            cursor = [NSCursor arrowCursor];
+        NSImage* nsImg = cursor.image;
+        if (!nsImg)
+            return;
+
+        const NSSize ptSize = nsImg.size;
+        if (ptSize.width <= 0 || ptSize.height <= 0)
+            return;
+        const NSPoint hot = cursor.hotSpot;
+        const qreal dpr = shot.devicePixelRatio();
+
+        const int pxW = std::max(1, qRound(ptSize.width * dpr));
+        const int pxH = std::max(1, qRound(ptSize.height * dpr));
+        QImage cursorImg(pxW, pxH, QImage::Format_ARGB32_Premultiplied);
+        cursorImg.fill(Qt::transparent);
+
+        NSRect proposed = NSMakeRect(0, 0, ptSize.width, ptSize.height);
+        CGImageRef cg = [nsImg CGImageForProposedRect:&proposed context:nil hints:nil];
+        if (!cg)
+            return;
+        CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef ctx = CGBitmapContextCreate(cursorImg.bits(), size_t(pxW), size_t(pxH), 8,
+                                                 size_t(cursorImg.bytesPerLine()), cs,
+                                                 kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+        CGColorSpaceRelease(cs);
+        if (!ctx)
+            return;
+        CGContextDrawImage(ctx, CGRectMake(0, 0, pxW, pxH), cg);
+        CGContextRelease(ctx);
+
+        cursorImg.setDevicePixelRatio(dpr);
+        const QPointF drawPos(cursorGlobal.x() - geom.left() - hot.x, cursorGlobal.y() - geom.top() - hot.y);
+        QPainter p(&shot);
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        p.drawImage(drawPos, cursorImg);
+    }
 }

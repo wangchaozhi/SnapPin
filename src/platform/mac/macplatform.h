@@ -15,6 +15,7 @@ public:
     MacScreenCapturer();
     ~MacScreenCapturer() override;
     QPixmap grab(QScreen* screen) override;
+    void paintCursor(QPixmap& shot, QScreen* screen) override;
 
     struct Impl; // 定义在 maccapturer.mm，持有 Objective-C 对象
 
@@ -36,6 +37,7 @@ public:
     ~MacHotkeyManager() override;
 
     bool registerHotkey(const QString& actionId, const QKeySequence& seq) override;
+    void unregisterHotkey(const QString& actionId) override;
     void unregisterAll() override;
 
     void dispatch(quint32 id); // 由 Carbon 事件回调调用

@@ -53,6 +53,7 @@ private:
     void positionBar();
     void updateFormatUi();
     void updateFpsUi();
+    void updateCursorUi();
     void updateTimerUi();
 
     void beginRecording();
@@ -80,6 +81,7 @@ private:
     int m_mp4Fps = 30;
     int m_gifFps = 15;
     int m_activeFps = 30;
+    bool m_recordCursor = true;
     int m_outWidth = 0;
     int m_outHeight = 0;
     QString m_outputPath;
@@ -114,6 +116,7 @@ private:
     QPushButton* m_mp4Btn = nullptr;
     QPushButton* m_gifBtn = nullptr;
     QPushButton* m_fpsBtn = nullptr;
+    QPushButton* m_cursorBtn = nullptr;
     QLabel* m_sizeLabel = nullptr;
 
     // Recording 页控件
