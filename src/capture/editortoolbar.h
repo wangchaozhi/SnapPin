@@ -27,6 +27,7 @@ signals:
     void styleChanged(const Style& style);
     void pinRequested();
     void longCaptureRequested();
+    void recordRequested();
     void saveRequested();
     void copyRequested();
     void ocrRequested();

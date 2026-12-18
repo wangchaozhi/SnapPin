@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 # 发布构建由 CI 根据 tag（v1.2.3）传入版本号
-set(SNAPPIN_VERSION "0.2.47" CACHE STRING "Application version")
+set(SNAPPIN_VERSION "0.2.48" CACHE STRING "Application version")
 # 自动更新从这个仓库的 GitHub Releases 获取新版本
 set(SNAPPIN_GITHUB_REPO "wangchaozhi/SnapPin" CACHE STRING "owner/repo for update checks")
 # 版本号错了自动更新会反复提示，宁可构建失败
@@ -56,6 +56,9 @@ set(CORE_SOURCES
     src/capture/scrollstitcher.h src/capture/scrollstitcher.cpp
     src/capture/imageregions.h src/capture/imageregions.cpp
     src/capture/scrollcapture.h src/capture/scrollcapture.cpp
+    src/record/gifencoder.h src/record/gifencoder.cpp
+    src/record/mp4encoder.h
+    src/record/recordcapture.h src/record/recordcapture.cpp
     src/pin/pinwindow.h src/pin/pinwindow.cpp
     src/ocr/ocrwindow.h src/ocr/ocrwindow.cpp
     src/ocr/textrecognizer.h src/ocr/textrecognizer.cpp
@@ -79,6 +82,7 @@ if(WIN32)
         src/platform/win/winwindowfinder.cpp
         src/platform/win/winhotkeymanager.cpp
         src/platform/win/winwheelthrottle.cpp
+        src/record/win/winmp4encoder.cpp
     )
 elseif(APPLE)
     set(PLATFORM_SOURCES
@@ -90,6 +94,7 @@ elseif(APPLE)
         src/platform/mac/macwheelthrottle.mm
         src/translate/systemengine.h
         src/translate/mac/systemengine.mm
+        src/record/mac/macmp4encoder.mm
     )
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(PLATFORM_SOURCES
@@ -98,6 +103,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/platform/linux/x11windowfinder.cpp
         src/platform/linux/x11hotkeymanager.cpp
         src/platform/linux/portalcapturer.cpp
+        src/record/linux/linuxmp4encoder.cpp
     )
 else()
     set(PLATFORM_SOURCES src/platform/generic/genericplatform.cpp)
@@ -282,11 +288,24 @@ if(SNAPPIN_BUILD_TESTS)
     snappin_copy_ocr_models(ppocr_test)
     snappin_deploy_ort(ppocr_test)
     add_test(NAME ppocr COMMAND ppocr_test)
+    if(APPLE)
+        qt_add_executable(recordencoder_test tests/recordencoder_test.cpp src/record/gifencoder.cpp src/record/mac/macmp4encoder.mm)
+        target_compile_options(recordencoder_test PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+        target_link_libraries(recordencoder_test PRIVATE Qt6::Gui "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework Foundation")
+    elseif(WIN32)
+        qt_add_executable(recordencoder_test tests/recordencoder_test.cpp src/record/gifencoder.cpp src/record/win/winmp4encoder.cpp)
+        target_link_libraries(recordencoder_test PRIVATE Qt6::Gui mfplat mfreadwrite mfuuid)
+    else()
+        qt_add_executable(recordencoder_test tests/recordencoder_test.cpp src/record/gifencoder.cpp src/record/linux/linuxmp4encoder.cpp)
+        target_link_libraries(recordencoder_test PRIVATE Qt6::Gui)
+    endif()
+    target_include_directories(recordencoder_test PRIVATE src)
+    add_test(NAME recordencoder COMMAND recordencoder_test)
 endif()
 
 if(WIN32)
     target_compile_definitions(SnapPin PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
-    target_link_libraries(SnapPin PRIVATE user32 gdi32 dwmapi d3d11 dxgi ole32 oleaut32 advapi32)
+    target_link_libraries(SnapPin PRIVATE user32 gdi32 dwmapi d3d11 dxgi ole32 oleaut32 advapi32 mfplat mfreadwrite mfuuid)
 endif()
 
 if(APPLE)
@@ -317,6 +336,7 @@ if(APPLE)
     target_link_libraries(SnapPin PRIVATE
         "-framework AppKit" "-framework ApplicationServices" "-framework Carbon"
         "-framework CoreGraphics" "-framework ScreenCaptureKit" "-framework ServiceManagement"
+        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
     )
 endif()
 

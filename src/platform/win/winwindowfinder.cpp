@@ -76,6 +76,12 @@ QRect toScreenLocal(const QRect& physRect, const QRect& screenPhys, qreal dpr)
 
 bool isInvisibleOverlayWindow(HWND hwnd)
 {
+    wchar_t cls[64]{};
+    if (GetClassNameW(hwnd, cls, 64) > 0) {
+        // 排除 Windows 桌面背景 / 壁纸宿主页，避免在多屏或空桌面时挡住其他窗口或被当作普通程序窗
+        if (wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0)
+            return true;
+    }
     const LONG ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
     if (!(ex & WS_EX_LAYERED))
         return false;

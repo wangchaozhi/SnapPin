@@ -56,6 +56,8 @@ void applyLayer(QWidget* w, FloatingLayer layer, bool allowActivate)
     }
     // 截图遮罩 / 长截图面板与边框：高于菜单栏、贴图和绝大多数悬浮窗，略低于弹出菜单（下拉/右键菜单仍在之上）
     win.level = NSPopUpMenuWindowLevel - 1;
+    // 多屏截图时，即使当前焦点在另一块屏幕的遮罩上，本屏遮罩仍需持续接收 mouseMoved 事件以识别窗口
+    win.acceptsMouseMovedEvents = YES;
     const bool takesFocus = !w->testAttribute(Qt::WA_ShowWithoutActivating)
                             && !(w->windowFlags() & Qt::WindowDoesNotAcceptFocus);
     if (allowActivate && takesFocus) {
@@ -96,10 +98,13 @@ public:
             const bool allowActivate = (type == QEvent::Show);
             applyLayer(w, m_layer, allowActivate);
             if (type == QEvent::Show) {
-                // Qt 在原生窗口真正显示时可能重设层级，事件循环回来后再设一次（若期间已隐藏或弹了模态窗则不再拉起）
+                // Qt 在原生窗口真正显示时可能重设层级，事件循环回来后再设一次（若期间已隐藏或弹了模态窗则不再拉起）。
+                // 多屏下只让当前活跃窗口（或光标所在窗口）抢占 key window，避免副屏遮罩互相抢焦点
                 QTimer::singleShot(0, this, [this] {
-                    if (m_widget && m_widget->isVisible() && !QApplication::activeModalWidget())
-                        applyLayer(m_widget, m_layer, true);
+                    if (m_widget && m_widget->isVisible() && !QApplication::activeModalWidget()) {
+                        const bool cursorInside = m_widget->frameGeometry().contains(QCursor::pos());
+                        applyLayer(m_widget, m_layer, m_widget->isActiveWindow() || cursorInside);
+                    }
                 });
             }
         }

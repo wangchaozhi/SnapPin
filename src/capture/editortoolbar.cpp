@@ -116,6 +116,8 @@ EditorToolbar::EditorToolbar(QUndoStack* undo, QWidget* parent)
         connect(addButton(toolIcon(ToolIcon::LongCapture), tr("长截图：滚动选区内容自动拼接 (Ctrl+L)")),
                 &QToolButton::clicked, this, &EditorToolbar::longCaptureRequested);
     }
+    connect(addButton(toolIcon(ToolIcon::Record), tr("录屏：录制选区生成 MP4 视频或 GIF 动图 (Ctrl+G)")),
+            &QToolButton::clicked, this, &EditorToolbar::recordRequested);
     connect(addButton(toolIcon(ToolIcon::Ocr), tr("识别文字 (Ctrl+R)")), &QToolButton::clicked, this,
             &EditorToolbar::ocrRequested);
     connect(addButton(toolIcon(ToolIcon::Translate), tr("翻译：识别文字并把译文贴在原处 (Ctrl+E)")), &QToolButton::clicked,

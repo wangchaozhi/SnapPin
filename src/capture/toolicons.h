@@ -19,6 +19,7 @@ enum class ToolIcon {
     Undo,
     Redo,
     LongCapture,
+    Record,
     Ocr,
     Translate,
     Pin,

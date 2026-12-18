@@ -1,0 +1,115 @@
+#include "record/mp4encoder.h"
+
+#include <QProcess>
+#include <QStandardPaths>
+#include <algorithm>
+
+namespace {
+
+class LinuxMp4Encoder final : public IMp4Encoder {
+public:
+    ~LinuxMp4Encoder() override
+    {
+        if (m_opened)
+            close();
+    }
+
+    bool open(const QString& filePath, int width, int height, int fps) override
+    {
+        if (m_opened)
+            close();
+
+        const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+        if (ffmpeg.isEmpty()) {
+            m_error = QStringLiteral("未找到 ffmpeg，请安装 ffmpeg 后再录制 MP4（GIF 可直接使用）");
+            return false;
+        }
+
+        m_width = std::max(2, width & ~1);
+        m_height = std::max(2, height & ~1);
+        m_fps = qBound(5, fps, 60);
+        m_error.clear();
+
+        m_proc = std::make_unique<QProcess>();
+        const QStringList args = {
+            QStringLiteral("-y"),
+            QStringLiteral("-f"), QStringLiteral("rawvideo"),
+            QStringLiteral("-pix_fmt"), QStringLiteral("bgra"),
+            QStringLiteral("-s"), QStringLiteral("%1x%2").arg(m_width).arg(m_height),
+            QStringLiteral("-r"), QString::number(m_fps),
+            QStringLiteral("-i"), QStringLiteral("pipe:0"),
+            QStringLiteral("-c:v"), QStringLiteral("libx264"),
+            QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
+            QStringLiteral("-preset"), QStringLiteral("veryfast"),
+            QStringLiteral("-crf"), QStringLiteral("20"),
+            QStringLiteral("-movflags"), QStringLiteral("+faststart"),
+            filePath,
+        };
+        m_proc->start(ffmpeg, args, QIODevice::WriteOnly);
+        if (!m_proc->waitForStarted(3000)) {
+            m_error = QStringLiteral("无法启动 ffmpeg");
+            m_proc.reset();
+            return false;
+        }
+        m_opened = true;
+        return true;
+    }
+
+    bool addFrame(const QImage& frameIn, qint64) override
+    {
+        if (!m_opened || !m_proc)
+            return false;
+        QImage img = frameIn.format() == QImage::Format_RGB32 ? frameIn : frameIn.convertToFormat(QImage::Format_RGB32);
+        if (img.width() != m_width || img.height() != m_height)
+            img = img.copy(0, 0, std::min(img.width(), m_width), std::min(img.height(), m_height));
+        if (img.width() != m_width || img.height() != m_height)
+            img = img.scaled(m_width, m_height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+
+        const qint64 rowBytes = qint64(m_width) * 4;
+        for (int y = 0; y < m_height; ++y) {
+            if (m_proc->write(reinterpret_cast<const char*>(img.constScanLine(y)), rowBytes) != rowBytes) {
+                m_error = QStringLiteral("写入 ffmpeg 管道失败");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool close() override
+    {
+        if (!m_opened)
+            return true;
+        m_opened = false;
+        bool ok = false;
+        if (m_proc) {
+            m_proc->closeWriteChannel();
+            ok = m_proc->waitForFinished(15000) && m_proc->exitCode() == 0;
+            if (!ok)
+                m_error = QStringLiteral("ffmpeg 编码未正常结束");
+            m_proc.reset();
+        }
+        return ok;
+    }
+
+    QString lastError() const override { return m_error; }
+
+private:
+    std::unique_ptr<QProcess> m_proc;
+    int m_width = 0;
+    int m_height = 0;
+    int m_fps = 30;
+    bool m_opened = false;
+    QString m_error;
+};
+
+} // namespace
+
+std::unique_ptr<IMp4Encoder> createMp4Encoder()
+{
+    return std::make_unique<LinuxMp4Encoder>();
+}
+
+bool mp4RecordingSupported()
+{
+    return !QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty();
+}

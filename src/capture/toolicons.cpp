@@ -251,6 +251,19 @@ Drawer drawerFor(ToolIcon id)
             p.drawPath(polyline({{8.0, 11.7}, {10.0, 13.7}, {12.0, 11.7}}));
         };
 
+    case ToolIcon::Record:
+        return [](QPainter& p, const Ink& ink) {
+            // 摄像机机身 + 右侧镜头梯形 + 机身红点
+            body(p, ink, [&] { p.drawRoundedRect(QRectF(2.5, 5.2, 10.5, 9.6), 2.0, 2.0); });
+            p.drawPath(polyline({{13.0, 8.2}, {17.2, 6.0}, {17.2, 14.0}, {13.0, 11.8}}));
+            p.save();
+            const QColor dotColor = p.pen().color();
+            p.setPen(Qt::NoPen);
+            p.setBrush(dotColor);
+            p.drawEllipse(QPointF(6.2, 8.6), 1.4, 1.4);
+            p.restore();
+        };
+
     case ToolIcon::Ocr:
         return [](QPainter& p, const Ink&) {
             // 取景框的四个角 + 中间几行字
@@ -318,6 +331,7 @@ Hue hueFor(ToolIcon id)
     switch (id) {
     case ToolIcon::Rect:
     case ToolIcon::Text:
+    case ToolIcon::Record:
         return kRed;
     case ToolIcon::Ellipse:
     case ToolIcon::Number:

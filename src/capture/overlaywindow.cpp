@@ -144,6 +144,7 @@ OverlayWindow::OverlayWindow(QScreen* screen, const QPixmap& shot, QList<Detecte
     connect(m_toolbar, &EditorToolbar::pinRequested, this, [this] { finish(FinishAction::Pin); });
     connect(m_toolbar, &EditorToolbar::saveRequested, this, [this] { finish(FinishAction::Save); });
     connect(m_toolbar, &EditorToolbar::longCaptureRequested, this, [this] { finish(FinishAction::LongCapture); });
+    connect(m_toolbar, &EditorToolbar::recordRequested, this, [this] { finish(FinishAction::Record); });
     connect(m_toolbar, &EditorToolbar::copyRequested, this, [this] { finish(FinishAction::Copy); });
     connect(m_toolbar, &EditorToolbar::ocrRequested, this, [this] { finish(FinishAction::Ocr); });
     connect(m_toolbar, &EditorToolbar::translateRequested, this, [this] { finish(FinishAction::Translate); });
@@ -811,6 +812,19 @@ void OverlayWindow::showEvent(QShowEvent*)
     refreshHover();
 }
 
+void OverlayWindow::enterEvent(QEnterEvent*)
+{
+    // 多屏切换：鼠标滑入另一块屏幕的遮罩时，在空闲态下自动接管焦点并立即刷新窗口识别与放大镜
+    if (!m_lead && dynamic_cast<IdleState*>(m_state.get())) {
+        if (!isActiveWindow()) {
+            raise();
+            activateWindow();
+            setFocus();
+        }
+        refreshHover();
+    }
+}
+
 void OverlayWindow::refreshHover()
 {
     // 用当前光标位置刷新窗口识别与放大镜，不必等下一次鼠标移动
@@ -903,6 +917,10 @@ void OverlayWindow::keyPressEvent(QKeyEvent* e)
         }
         if (ctrl && e->key() == Qt::Key_L && scrollCaptureSupported()) {
             finish(FinishAction::LongCapture);
+            return;
+        }
+        if (ctrl && e->key() == Qt::Key_G) {
+            finish(FinishAction::Record);
             return;
         }
     } else if (e->key() == Qt::Key_C && !ctrl) {

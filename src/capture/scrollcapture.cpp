@@ -17,6 +17,8 @@
 #include <QStyle>
 #include <QStyleHints>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace {
@@ -39,40 +41,115 @@ const Qt::WindowFlags kOverlayFlags =
 
 } // namespace
 
-// 逐行签名，忽略右侧滚动条区域（Win11 的滚动条在滚动后还会持续淡入淡出）
+namespace {
+
+inline int pixelMaxDiff(QRgb a, QRgb b)
+{
+    const int dr = std::abs(int((a >> 16) & 0xff) - int((b >> 16) & 0xff));
+    const int dg = std::abs(int((a >> 8) & 0xff) - int((b >> 8) & 0xff));
+    const int db = std::abs(int(a & 0xff) - int(b & 0xff));
+    return std::max({dr, dg, db});
+}
+
+template <size_t N>
+double sigRowMad(const std::array<uint8_t, N>& a, const std::array<uint8_t, N>& b)
+{
+    int sum = 0;
+    for (size_t i = 0; i < N; ++i)
+        sum += std::abs(int(a[i]) - int(b[i]));
+    return double(sum) / double(N);
+}
+
+} // namespace
+
+// 逐行容差轮廓签名：优先在已识别的滚动活跃列采样，忽略滚动条与侧边栏干扰
 ScrollCaptureSession::FrameSig ScrollCaptureSession::signature(const QImage& img) const
 {
     FrameSig sig;
-    if (img.depth() != 32)
+    if (img.depth() != 32 || img.width() <= 0 || img.height() <= 0)
         return sig;
-    const int w = qMax(1, img.width() - qMin(m_ignoreRight, img.width() / 4));
-    sig.hash.resize(size_t(img.height()));
+    int x0 = 0;
+    int x1 = qMax(1, img.width() - qMin(m_ignoreRight, img.width() / 4));
+    const QRect active = m_stitcher.activeRegion();
+    if (!active.isEmpty() && active.width() >= 32 && active.right() < img.width()) {
+        x0 = qBound(0, active.left(), img.width() - 1);
+        x1 = qBound(x0 + 1, active.left() + active.width(), img.width());
+    }
+    const int w = x1 - x0;
+    sig.x0 = x0;
+    sig.x1 = x1;
+    sig.profile.resize(size_t(img.height()));
     sig.uniform.resize(size_t(img.height()));
+
+    int binStart[FrameSig::kBins];
+    int binEnd[FrameSig::kBins];
+    for (int b = 0; b < FrameSig::kBins; ++b) {
+        binStart[b] = x0 + (b * w) / FrameSig::kBins;
+        binEnd[b] = x0 + ((b + 1) * w) / FrameSig::kBins;
+        if (binEnd[b] <= binStart[b])
+            binEnd[b] = std::min(x1, binStart[b] + 1);
+    }
+
     for (int y = 0; y < img.height(); ++y) {
-        const auto* line = reinterpret_cast<const quint32*>(img.constScanLine(y));
-        sig.hash[size_t(y)] = qHashBits(line, size_t(w) * 4);
+        const auto* line = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+        auto& prof = sig.profile[size_t(y)];
         bool uniform = true;
-        for (int x = 1; x < w && uniform; ++x)
-            uniform = line[x] == line[0];
+        const int uStep = std::max(1, w / 128);
+        for (int x = x0 + uStep; x < x1; x += uStep) {
+            if (pixelMaxDiff(line[x], line[x0]) > 4) {
+                uniform = false;
+                break;
+            }
+        }
         sig.uniform[size_t(y)] = uniform;
+
+        for (int b = 0; b < FrameSig::kBins; ++b) {
+            const int s = binStart[b];
+            const int e = binEnd[b];
+            const int cnt = e - s;
+            int sr = 0, sg = 0, sb = 0;
+            for (int x = s; x < e; ++x) {
+                const QRgb px = line[x];
+                sr += (px >> 16) & 0xff;
+                sg += (px >> 8) & 0xff;
+                sb += px & 0xff;
+            }
+            const size_t base = size_t(b) * 3;
+            prof[base] = uint8_t(sr / cnt);
+            prof[base + 1] = uint8_t(sg / cnt);
+            prof[base + 2] = uint8_t(sb / cnt);
+        }
     }
     return sig;
+}
+
+// 两帧几乎完全一致（容忍亚像素抗锯齿、毛玻璃微抖、滚动条淡入淡出）
+bool ScrollCaptureSession::nearlyIdentical(const FrameSig& a, const FrameSig& b)
+{
+    if (a.profile.size() != b.profile.size() || a.profile.empty() || a.x0 != b.x0 || a.x1 != b.x1)
+        return false;
+    for (size_t y = 0; y < a.profile.size(); ++y) {
+        if (sigRowMad(a.profile[y], b.profile[y]) > 1.5)
+            return false;
+    }
+    return true;
 }
 
 // 两帧之间没有上下移动：有内容的行大多停在原位，只有局部区域变化
 bool ScrollCaptureSession::noMotion(const FrameSig& a, const FrameSig& b)
 {
-    if (a.hash.size() != b.hash.size() || a.hash.empty())
+    if (a.profile.size() != b.profile.size() || a.profile.empty() || a.x0 != b.x0 || a.x1 != b.x1)
         return false;
     int informative = 0, same = 0;
-    for (size_t y = 0; y < a.hash.size(); ++y) {
-        if (a.uniform[y] && b.uniform[y])
+    for (size_t y = 0; y < a.profile.size(); ++y) {
+        const double mad = sigRowMad(a.profile[y], b.profile[y]);
+        if (a.uniform[y] && b.uniform[y] && mad <= 2.5)
             continue;
         ++informative;
-        if (a.hash[y] == b.hash[y])
+        if (mad <= 2.5)
             ++same;
     }
-    return informative < 8 ? a.hash == b.hash : same >= informative * 6 / 10;
+    return informative < 8 ? nearlyIdentical(a, b) : same >= informative * 65 / 100;
 }
 
 namespace {
@@ -421,8 +498,8 @@ void ScrollCaptureSession::tick()
     // 统一转为 32 位 RGB32，避免 HDR / 10-bit 显示器下 depth() != 32 导致签名恒空、长截图卡死
     const QImage frame = shot.copy(r).toImage().convertToFormat(QImage::Format_RGB32);
     const FrameSig sig = signature(frame);
-    const bool identical = !sig.hash.empty() && sig.hash == m_lastSig.hash;
-    // 刚重放完滚动后若画面有变化，即使局部滚动区域占选区高度不到 40%（noMotion 为 true），也视为已发生滚动
+    const bool identical = nearlyIdentical(sig, m_lastSig);
+    // 刚重放完滚动后若画面有变化，即使局部滚动区域占选区高度不到 35%（noMotion 为 true），也视为已发生滚动
     const bool still = identical || (!m_awaitingResponse && noMotion(sig, m_lastSig));
     m_lastSig = sig;
 
@@ -448,7 +525,7 @@ void ScrollCaptureSession::tick()
             const bool ok = result == ScrollStitcher::Result::Appended || result == ScrollStitcher::Result::Moved;
             if (ok && !m_recovering)
                 adaptReplayStep();
-            if (ok)
+            if (ok || result == ScrollStitcher::Result::Unchanged)
                 m_recovering = false;
             else if (result == ScrollStitcher::Result::NoMatch)
                 recoverFromNoMatch();
@@ -547,13 +624,13 @@ void ScrollCaptureSession::debugLog(const QString& line, const QImage* frame)
 
 void ScrollCaptureSession::adaptReplayStep()
 {
-    // 让每一步的滚动量不超过可视高度的 40%，保证前后两帧有足够重叠
+    // 让每一步的滚动量不超过可视高度的 35%，保证前后两帧有充足重叠
     const int px = qAbs(m_stitcher.lastScroll());
     const int viewH = m_stitcher.currentView().height();
     if (px <= 0 || m_lastReplayDelta <= 0 || viewH <= 0)
         return;
     const double pxPerUnit = double(px) / m_lastReplayDelta;
-    m_replayStep = qBound(kMinReplayStep, int(viewH * 0.4 / pxPerUnit), m_stepCeiling);
+    m_replayStep = qBound(kMinReplayStep, int(viewH * 0.35 / pxPerUnit), m_stepCeiling);
 }
 
 void ScrollCaptureSession::updateStatus()

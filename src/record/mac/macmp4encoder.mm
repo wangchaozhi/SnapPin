@@ -1,0 +1,201 @@
+#include "record/mp4encoder.h"
+
+#include <QFile>
+#include <algorithm>
+#include <cstring>
+
+#import <AVFoundation/AVFoundation.h>
+#import <CoreMedia/CoreMedia.h>
+#import <CoreVideo/CoreVideo.h>
+#import <Foundation/Foundation.h>
+
+namespace {
+
+class MacMp4Encoder final : public IMp4Encoder {
+public:
+    ~MacMp4Encoder() override
+    {
+        if (m_opened)
+            close();
+    }
+
+    bool open(const QString& filePath, int width, int height, int fps) override
+    {
+        if (m_opened)
+            close();
+
+        // H.264 要求宽高为偶数
+        m_width = std::max(2, width & ~1);
+        m_height = std::max(2, height & ~1);
+        m_fps = qBound(5, fps, 60);
+        m_lastPtsMs = -1;
+        m_error.clear();
+
+        if (QFile::exists(filePath))
+            QFile::remove(filePath);
+
+        @autoreleasepool {
+            NSURL* url = [NSURL fileURLWithPath:filePath.toNSString()];
+            NSError* err = nil;
+            m_writer = [[AVAssetWriter alloc] initWithURL:url fileType:AVFileTypeMPEG4 error:&err];
+            if (!m_writer || err) {
+                m_error = err ? QString::fromNSString(err.localizedDescription) : QStringLiteral("无法创建 MP4 写入器");
+                cleanup();
+                return false;
+            }
+
+            // 针对桌面文字/UI 优化的高清码率
+            const double rawRate = double(m_width) * double(m_height) * double(m_fps) * 0.16;
+            const int bitRate = int(qBound(1500000.0, rawRate, 18000000.0));
+            NSDictionary* compression = @{
+                AVVideoAverageBitRateKey : @(bitRate),
+                AVVideoMaxKeyFrameIntervalKey : @(m_fps * 2),
+                AVVideoProfileLevelKey : AVVideoProfileLevelH264HighAutoLevel,
+            };
+            NSDictionary* videoSettings = @{
+                AVVideoCodecKey : AVVideoCodecTypeH264,
+                AVVideoWidthKey : @(m_width),
+                AVVideoHeightKey : @(m_height),
+                AVVideoCompressionPropertiesKey : compression,
+            };
+
+            m_input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:videoSettings];
+            m_input.expectsMediaDataInRealTime = YES;
+
+            NSDictionary* pixelAttrs = @{
+                (NSString*)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA),
+                (NSString*)kCVPixelBufferWidthKey : @(m_width),
+                (NSString*)kCVPixelBufferHeightKey : @(m_height),
+                (NSString*)kCVPixelBufferCGImageCompatibilityKey : @YES,
+                (NSString*)kCVPixelBufferCGBitmapContextCompatibilityKey : @YES,
+            };
+            m_adaptor = [AVAssetWriterInputPixelBufferAdaptor
+                assetWriterInputPixelBufferAdaptorWithAssetWriterInput:m_input
+                                           sourcePixelBufferAttributes:pixelAttrs];
+
+            if (![m_writer canAddInput:m_input]) {
+                m_error = QStringLiteral("无法配置 H.264 视频轨");
+                cleanup();
+                return false;
+            }
+            [m_writer addInput:m_input];
+
+            if (![m_writer startWriting]) {
+                m_error = m_writer.error ? QString::fromNSString(m_writer.error.localizedDescription)
+                                         : QStringLiteral("无法启动 MP4 写入");
+                cleanup();
+                return false;
+            }
+            [m_writer startSessionAtSourceTime:CMTimeMake(0, 1000)];
+            m_opened = true;
+            return true;
+        }
+    }
+
+    bool addFrame(const QImage& frameIn, qint64 timestampMs) override
+    {
+        if (!m_opened || !m_writer || !m_input || !m_adaptor)
+            return false;
+
+        if (timestampMs <= m_lastPtsMs)
+            timestampMs = m_lastPtsMs + 1;
+
+        QImage img = frameIn.format() == QImage::Format_RGB32 ? frameIn : frameIn.convertToFormat(QImage::Format_RGB32);
+        if (img.width() != m_width || img.height() != m_height)
+            img = img.copy(0, 0, std::min(img.width(), m_width), std::min(img.height(), m_height));
+        if (img.width() != m_width || img.height() != m_height)
+            img = img.scaled(m_width, m_height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+
+        @autoreleasepool {
+            // 等待编码器就绪（短暂自旋，防止丢帧）
+            for (int i = 0; i < 40 && !m_input.readyForMoreMediaData; ++i)
+                [NSThread sleepForTimeInterval:0.005];
+            if (!m_input.readyForMoreMediaData)
+                return true; // 编码器偶发繁忙时跳过这一帧，不中断录制
+
+            CVPixelBufferRef pixelBuffer = nullptr;
+            CVPixelBufferPoolRef pool = m_adaptor.pixelBufferPool;
+            CVReturn status = pool ? CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBuffer)
+                                   : CVPixelBufferCreate(kCFAllocatorDefault, size_t(m_width), size_t(m_height),
+                                                         kCVPixelFormatType_32BGRA, nullptr, &pixelBuffer);
+            if (status != kCVReturnSuccess || !pixelBuffer) {
+                m_error = QStringLiteral("无法分配视频帧缓冲区");
+                return false;
+            }
+
+            CVPixelBufferLockBaseAddress(pixelBuffer, 0);
+            uint8_t* dstBase = static_cast<uint8_t*>(CVPixelBufferGetBaseAddress(pixelBuffer));
+            const size_t dstBpl = CVPixelBufferGetBytesPerRow(pixelBuffer);
+            const size_t copyBytes = size_t(m_width) * 4;
+            for (int y = 0; y < m_height; ++y)
+                std::memcpy(dstBase + size_t(y) * dstBpl, img.constScanLine(y), copyBytes);
+            CVPixelBufferUnlockBaseAddress(pixelBuffer, 0);
+
+            const CMTime pts = CMTimeMake(timestampMs, 1000);
+            const BOOL ok = [m_adaptor appendPixelBuffer:pixelBuffer withPresentationTime:pts];
+            CVPixelBufferRelease(pixelBuffer);
+            if (!ok) {
+                m_error = m_writer.error ? QString::fromNSString(m_writer.error.localizedDescription)
+                                         : QStringLiteral("写入视频帧失败");
+                return false;
+            }
+            m_lastPtsMs = timestampMs;
+            return true;
+        }
+    }
+
+    bool close() override
+    {
+        if (!m_opened)
+            return true;
+        m_opened = false;
+        bool ok = true;
+        @autoreleasepool {
+            [m_input markAsFinished];
+            dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+            [m_writer finishWritingWithCompletionHandler:^{
+                dispatch_semaphore_signal(sem);
+            }];
+            dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC));
+            if (m_writer.status != AVAssetWriterStatusCompleted) {
+                ok = false;
+                if (m_writer.error)
+                    m_error = QString::fromNSString(m_writer.error.localizedDescription);
+            }
+            cleanup();
+        }
+        return ok;
+    }
+
+    QString lastError() const override { return m_error; }
+
+private:
+    void cleanup()
+    {
+        m_adaptor = nil;
+        m_input = nil;
+        m_writer = nil;
+    }
+
+    AVAssetWriter* m_writer = nil;
+    AVAssetWriterInput* m_input = nil;
+    AVAssetWriterInputPixelBufferAdaptor* m_adaptor = nil;
+    int m_width = 0;
+    int m_height = 0;
+    int m_fps = 30;
+    qint64 m_lastPtsMs = -1;
+    bool m_opened = false;
+    QString m_error;
+};
+
+} // namespace
+
+std::unique_ptr<IMp4Encoder> createMp4Encoder()
+{
+    return std::make_unique<MacMp4Encoder>();
+}
+
+bool mp4RecordingSupported()
+{
+    return true;
+}
