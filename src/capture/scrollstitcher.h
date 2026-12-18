@@ -80,6 +80,7 @@ private:
 
     QImage m_first; // 识别出固定区域之前的第一帧
     QImage m_pendingFrame; // 连续流模式下，尚未达到预热位移阈值的最近一帧
+    int m_initNoMatchCount = 0;
     bool m_started = false;
 
     int m_activeLeft = 0;  // 水平活跃滚动区左边界

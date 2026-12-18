@@ -779,6 +779,7 @@ ScrollStitcher::Result ScrollStitcher::commitInitial(const QImage& frame)
     m_footer = m_first.copy(0, m_first.height() - bottom, m_first.width(), bottom);
     m_started = true;
     m_pendingFrame = QImage();
+    m_initNoMatchCount = 0;
     m_lastScroll = pos;
     place(frame, region, pos);
     m_prevFrame = frame;
@@ -846,15 +847,23 @@ ScrollStitcher::Result ScrollStitcher::add(const QImage& frameIn)
                 if (commitInitial(pending) == Result::Appended)
                     return add(frame);
             }
-            return Result::NoMatch;
+            // 尚未开始拼接时出现失配（通常是遮罩淡出/窗口重新获焦导致首帧脏了）：自动重锚首帧，不误报“滚动过快”
+            if (++m_initNoMatchCount >= 2) {
+                m_first = frame;
+                m_initNoMatchCount = 0;
+                return Result::First;
+            }
+            return Result::Unchanged;
         }
+        m_initNoMatchCount = 0;
         if (shift == 0)
             return Result::Unchanged;
         if (std::abs(shift) < warmupPx) {
             m_pendingFrame = frame;
             return Result::Unchanged;
         }
-        return commitInitial(frame);
+        const Result initRes = commitInitial(frame);
+        return initRes == Result::NoMatch ? Result::Unchanged : initRes;
     }
 
     const Rows rows = analyze(frame, m_activeLeft, m_activeRight);

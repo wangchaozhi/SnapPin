@@ -261,8 +261,8 @@ void ScrollCaptureSession::start()
                  .arg(m_physRect.height())
                  .arg(m_dpr));
 
-    // 等遮罩完全消失后再启动原生区域帧流（macOS SCStream 30 FPS 无阻塞），不支持时回退定时器 grab
-    QTimer::singleShot(180, this, [this] {
+    // 等遮罩完全淡出后再启动原生区域帧流（macOS SCStream 30 FPS 无阻塞），不支持时回退定时器 grab
+    QTimer::singleShot(260, this, [this] {
         if (m_closed || !m_screen)
             return;
         const QRect localRect = m_globalRect.translated(-m_screen->geometry().topLeft());
@@ -497,6 +497,8 @@ void ScrollCaptureSession::onWorkerUpdate(ScrollStitcher::Result r, int totalHei
 
     auto* frameWidget = static_cast<RegionFrame*>(m_frame);
     if (r == ScrollStitcher::Result::NoMatch) {
+        if (stitchedFrames <= 1)
+            return;
         ++m_consecutiveNoMatch;
         if (m_consecutiveNoMatch >= kNoMatchWarnThreshold) {
             if (frameWidget)
