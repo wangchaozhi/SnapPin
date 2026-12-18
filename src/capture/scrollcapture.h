@@ -4,28 +4,30 @@
 #include "scrollstitcher.h"
 
 #include <QElapsedTimer>
+#include <QImage>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
-#include <array>
-#include <cstdint>
-#include <vector>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 
 class IScreenCapturer;
-class IWheelThrottle;
 class QLabel;
+class QPushButton;
 class QScreen;
 class QWidget;
 
-// 长截图会话：在选区外画一圈边框（鼠标可穿透），用户用滚轮滚动内容，
-// 定时截取选区并交给 ScrollStitcher 拼接；旁边的控制面板显示预览和完成按钮。
-// 选区内的滚轮输入由 IWheelThrottle 接管，每拼接完一步才放出下一步，滚得再快也能接上
+// 录制式长截图会话：在选区外画一圈鼠标穿透边框，以高帧率（~25 FPS）持续采集选区画面，
+// 交由后台线程的 ScrollStitcher 进行连续帧桥接跟踪与零漂移拼接。
+// 无需拦截滚轮或辅助功能权限，支持触控板惯性、滚轮、拖拽滚动条与键盘翻页。
 class ScrollCaptureSession : public QObject {
     Q_OBJECT
 public:
     // globalRect：选区的全局逻辑坐标，必须位于 screen 内
-    ScrollCaptureSession(IScreenCapturer* capturer, IWheelThrottle* throttle, QScreen* screen,
-                         const QRect& globalRect, QObject* parent = nullptr);
+    ScrollCaptureSession(IScreenCapturer* capturer, QScreen* screen, const QRect& globalRect,
+                         QObject* parent = nullptr);
     ~ScrollCaptureSession() override;
 
     void start();
@@ -36,58 +38,45 @@ signals:
 
 private:
     void tick();
-    void replayNextStep();
-    void adaptReplayStep();
-    void beginAwaiting();
-    void recoverFromNoMatch();
+    void workerLoop();
+    void stopWorker(bool drain);
+    void onWorkerUpdate(ScrollStitcher::Result r, int totalHeight, int stitchedFrames, const QImage& preview);
+    void togglePause();
+    void updateStatus(const QString& text, bool warning);
     void debugLog(const QString& line, const QImage* frame = nullptr);
-    void updatePanel(ScrollStitcher::Result r);
-    void updateStatus();
     void finish(FinishAction action);
     void close();
     QWidget* createPanel();
 
     IScreenCapturer* m_capturer;
-    IWheelThrottle* m_throttle;
     QPointer<QScreen> m_screen;
     QRect m_globalRect;
     QRect m_physRect; // 截图中的物理像素区域
     qreal m_dpr;
     int m_ignoreRight; // 物理像素
     ScrollStitcher m_stitcher;
+
     QTimer m_timer;
     QWidget* m_frame = nullptr;
     QWidget* m_panel = nullptr;
+    QLabel* m_dot = nullptr;
     QLabel* m_preview = nullptr;
     QLabel* m_sizeBadge = nullptr;
     QLabel* m_status = nullptr;
-    QWidget* m_permissionRow = nullptr; // 缺少系统权限、无法接管滚动时的授权提示
-    QString m_statusBase;
-    bool m_statusWarning = false;
+    QPushButton* m_pauseBtn = nullptr;
+
+    bool m_paused = false;
     bool m_closed = false;
-    struct FrameSig {
-        static constexpr int kBins = 32;
-        static constexpr int kDim = kBins * 3;
-        int x0 = 0;
-        int x1 = 0;
-        std::vector<std::array<uint8_t, kDim>> profile;
-        std::vector<bool> uniform;
-    };
-    FrameSig signature(const QImage& img) const;
-    static bool nearlyIdentical(const FrameSig& a, const FrameSig& b);
-    static bool noMotion(const FrameSig& a, const FrameSig& b);
+    bool m_full = false;
+    int m_previewTargetW = 164;
+    int m_previewTargetH = 300;
+    qreal m_previewDpr = 1.0;
 
-    FrameSig m_lastSig;          // 上一次截到的帧
-    QElapsedTimer m_stillClock;  // 画面停止上下移动的时长
-    bool m_settled = false;      // 当前静止画面已交给拼接器
-
-    bool m_throttleActive = false;
-    bool m_awaitingResponse = false; // 已重放一步，等画面滚动并停稳
-    bool m_motionSinceReplay = false;
-    QElapsedTimer m_sinceReplay;
-    int m_replayStep = 120;          // 每步重放的滚轮量，按实际滚动距离自适应
-    int m_stepCeiling = 360;         // 步长上限；接不上后降低
-    int m_lastReplayDelta = 0;
-    int m_lastReplaySigned = 0;  // 上一步重放的滚轮量（带方向），对不上时据此退回
-    bool m_recovering = false;   // 正在退回上一步
+    // 采集线程（主线程）→ 拼接线程（后台线程）的有界队列
+    std::mutex m_mutex;
+    std::condition_variable m_cv;
+    std::deque<QImage> m_queue;
+    bool m_stopWorker = false;
+    bool m_drainAndStop = false;
+    std::thread m_worker;
 };
