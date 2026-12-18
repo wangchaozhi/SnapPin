@@ -294,5 +294,9 @@
   "默认格式：": "Default format:",
   "鼠标 关": "Cursor Off",
   "鼠标 开": "Cursor On",
-  "鼠标穿透": "Click-Through"
+  "鼠标穿透": "Click-Through",
+  "已暂停录制": "Recording paused",
+  "正在录制拼接 · 已拼接 %1 帧": "Recording & stitching · %1 frames",
+  "正在录制选区，直接滚动页面即可拼接": "Recording region — scroll freely to stitch",
+  "滚动过快，请慢一点或往回滚": "Scrolling too fast — slow down or scroll back"
 }

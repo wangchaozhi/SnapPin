@@ -313,6 +313,45 @@ void runAlternatingListCase()
     check(sameIgnoringScrollbar(s.result(), expected(content, lo, hi)), "list stitched image matches ideal");
 }
 
+// 录制式连续帧场景 1：模拟触控板微动起步 → 惯性高速滚动 → 减速回滚（零漂移 + 无丢帧）
+void runStreamInertiaCase()
+{
+    std::printf("-- stream mode: trackpad inertia (micro start -> fast scroll -> reverse)\n");
+    const QImage content = makeContent();
+    ScrollStitcher s(kScrollbar + 4);
+    s.setStreamMode(true);
+    int scroll = 200, lo = 200, hi = 200;
+    check(s.add(makeFrame(content, scroll)) == ScrollStitcher::Result::First, "stream first frame");
+
+    const QList<int> steps = {0, 0, 3, 5, 8, 14, 28, 45, 75, 110, 140, 155, 130, 80, 40, 15, 6, 0, -25, -70, -110, -45};
+    for (int step : steps) {
+        scroll = qBound(0, scroll + step, kContent - kView);
+        const auto r = s.add(makeFrame(content, scroll));
+        check(r != ScrollStitcher::Result::NoMatch, "stream inertia no drop");
+        lo = qMin(lo, scroll);
+        hi = qMax(hi, scroll);
+    }
+    s.finalize();
+    check(sameIgnoringScrollbar(s.result(), expected(content, lo, hi)), "stream inertia matches ideal zero-drift");
+}
+
+// 录制式连续帧场景 2：仅微滚 10px 就结束，finalize() 应落盘待提交帧
+void runStreamMicroScrollFinalizeCase()
+{
+    std::printf("-- stream mode: micro scroll finalize\n");
+    const QImage content = makeContent();
+    ScrollStitcher s(kScrollbar + 4);
+    s.setStreamMode(true);
+    int scroll = 100;
+    check(s.add(makeFrame(content, scroll)) == ScrollStitcher::Result::First, "micro first frame");
+    scroll += 4;
+    s.add(makeFrame(content, scroll));
+    scroll += 6;
+    s.add(makeFrame(content, scroll));
+    s.finalize();
+    check(sameIgnoringScrollbar(s.result(), expected(content, 100, 110)), "micro scroll finalized accurately");
+}
+
 } // namespace
 
 int main()
@@ -338,5 +377,8 @@ int main()
     runDesktopThreePaneCase();
     runSubpixelJitterCase();
     runAlternatingListCase();
+    // 录制式连续帧场景
+    runStreamInertiaCase();
+    runStreamMicroScrollFinalizeCase();
     return failures == 0 ? 0 : 1;
 }

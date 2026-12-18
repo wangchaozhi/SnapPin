@@ -334,8 +334,8 @@ void ScrollStitcher::bandsFromShift(const QImage& a, const Rows& ra, const QImag
     bottom = h - 1 - z;
 }
 
-bool ScrollStitcher::locate(const QImage& frame, int frameTop, const Rows& region, const QImage& bodyImg,
-                            const Rows& bodyRows, int x0, int x1, int from, int to, int& pos) const
+bool ScrollStitcher::locate(const QImage& frame, int frameTop, const Rows& region, const QImage& bodyImg, int bodyTop,
+                            const Rows& bodyRows, int x0, int x1, int from, int to, int& pos, double* outScore) const
 {
     const int m = int(region.profile.size());
     const int bodyH = int(bodyRows.profile.size());
@@ -472,7 +472,7 @@ bool ScrollStitcher::locate(const QImage& frame, int frameTop, const Rows& regio
             if (bothUniform && rowProfileMad(region.profile[size_t(y)], bodyRows.profile[size_t(p + y)]) <= 4.0)
                 continue;
             const double w = (regionW[size_t(y)] + bodyW[size_t(p + y - bodyStart)]) * 0.5;
-            const double sim = fineRowSim(frame, frameTop + y, bodyImg, p + y, x0, x1);
+            const double sim = fineRowSim(frame, frameTop + y, bodyImg, bodyTop + p + y, x0, x1);
             ++informative;
             total += w;
             hit += w * sim;
@@ -517,6 +517,8 @@ bool ScrollStitcher::locate(const QImage& frame, int frameTop, const Rows& regio
     if (!best.valid || best.score < kMinScore)
         return false;
     pos = best.p;
+    if (outScore)
+        *outScore = best.score;
     if (best.score >= kSureScore)
         return true;
 
@@ -646,6 +648,151 @@ void ScrollStitcher::place(const QImage& frame, const Rows& region, int pos)
     m_viewTop = pos + above;
 }
 
+bool ScrollStitcher::snapToBody(const QImage& frame, const Rows& region, int predPos, int& snappedPos) const
+{
+    const int m = int(region.profile.size());
+    const int bodyH = m_body.height();
+    const int minOverlap = qMax(kMinInformativeRows, qMin(m / 8, 40));
+    const int lo = qMax(minOverlap - m, predPos - 6);
+    const int hi = qMin(bodyH - minOverlap, predPos + 6);
+    if (lo > hi)
+        return false;
+
+    double bestScore = 0.0;
+    int bestP = predPos;
+    int bestDist = INT_MAX;
+    bool found = false;
+
+    for (int p = lo; p <= hi; ++p) {
+        const int y0 = qMax(0, -p);
+        const int y1 = qMin(m, bodyH - p);
+        const int overlap = y1 - y0;
+        if (overlap < minOverlap)
+            continue;
+        const int rowStep = overlap > 240 ? (overlap / 160) : 1;
+        int informative = 0;
+        int matched = 0;
+        double sumSim = 0.0;
+        for (int y = y0; y < y1; y += rowStep) {
+            const bool bothUniform = region.uniform[size_t(y)] && m_bodyRows.uniform[size_t(p + y)];
+            if (bothUniform && rowProfileMad(region.profile[size_t(y)], m_bodyRows.profile[size_t(p + y)]) <= 4.0)
+                continue;
+            const double sim = fineRowSim(frame, m_top + y, m_body, p + y, m_activeLeft, m_activeRight);
+            ++informative;
+            sumSim += sim;
+            if (sim >= kRowMatchSim)
+                ++matched;
+        }
+        const int minInfo = std::max(4, kMinInformativeRows / rowStep);
+        if (informative < minInfo)
+            continue;
+        const double score = sumSim / informative;
+        if (score < 0.72 || matched * 2 < informative)
+            continue;
+        const int dist = std::abs(p - predPos);
+        if (!found || score > bestScore + 1e-6 || (std::abs(score - bestScore) <= 1e-6 && dist < bestDist)) {
+            found = true;
+            bestScore = score;
+            bestP = p;
+            bestDist = dist;
+        }
+    }
+    if (!found)
+        return false;
+    snappedPos = bestP;
+    return true;
+}
+
+ScrollStitcher::Result ScrollStitcher::commitInitial(const QImage& frame)
+{
+    const int h = frame.height();
+    int x0 = 0, x1 = qMax(1, frame.width() - qMin(m_ignoreRight, frame.width() / 4));
+    bool leftBar = false, rightBar = false;
+    detectActiveColumns(m_first, frame, x0, x1, leftBar, rightBar);
+
+    const Rows firstRows = analyze(m_first, x0, x1);
+    const Rows rows = analyze(frame, x0, x1);
+    if (framesNearlySame(rows, firstRows, 0))
+        return Result::Unchanged;
+
+    m_top = m_bottom = 0;
+    m_viewTop = 0;
+
+    // 两帧同位置几乎完全相同的行（静止的标题栏等）只在位移 0 处吻合，不参与初始位移搜索
+    Rows moving = rows;
+    Rows firstMoving = firstRows;
+    moving.ignore.resize(size_t(h));
+    for (int y = 0; y < h; ++y)
+        moving.ignore[size_t(y)] = rowProfileMad(rows.profile[size_t(y)], firstRows.profile[size_t(y)]) <= 2.0
+            && fineRowSim(frame, y, m_first, y, x0, x1) >= 0.96;
+    firstMoving.ignore = moving.ignore;
+
+    int shift = 0;
+    const bool located = locate(frame, 0, moving, m_first, 0, firstMoving, x0, x1, -h + 1, h - 1, shift);
+    if (!located)
+        return Result::NoMatch;
+    if (shift == 0)
+        return Result::Unchanged; // 只有原地变化（动画、悬停高亮），还没滚动
+
+    // 划出首尾固定区域后在滚动区域内重新验证位移，最多迭代 3 轮直至收敛
+    int top = 0, bottom = 0, pos = 0;
+    Rows region;
+    Rows bodyInitRows;
+    QImage bodyInit;
+    for (int round = 0;; ++round) {
+        bandsFromShift(m_first, firstRows, frame, rows, x0, x1, shift, top, bottom);
+        if (h - top - bottom < kMinChangedRows || round == 3) {
+            m_top = m_bottom = 0;
+            return Result::NoMatch;
+        }
+        m_top = top;
+        m_bottom = bottom;
+        bodyInit = m_first.copy(0, top, m_first.width(), h - top - bottom);
+        bodyInitRows = regionRows(firstRows);
+        region = regionRows(rows);
+        const int m = int(region.profile.size());
+        if (!locate(frame, top, region, bodyInit, 0, bodyInitRows, x0, x1, -m, m, pos) || pos == 0) {
+            m_top = m_bottom = 0;
+            return Result::NoMatch;
+        }
+        if (pos == shift)
+            break;
+        shift = pos;
+    }
+
+    m_activeLeft = x0;
+    m_activeRight = x1;
+    m_hasLeftSidebar = leftBar;
+    m_hasRightSidebar = rightBar;
+    if (m_hasLeftSidebar)
+        m_leftSidebarFill = sampleEdgeColor(m_first, 0, m_activeLeft, h - bottom - 1);
+    if (m_hasRightSidebar)
+        m_rightSidebarFill = sampleEdgeColor(m_first, m_activeRight, m_first.width(), h - bottom - 1);
+
+    m_body = std::move(bodyInit);
+    m_bodyRows = std::move(bodyInitRows);
+    m_header = m_first.copy(0, 0, m_first.width(), top);
+    m_footer = m_first.copy(0, m_first.height() - bottom, m_first.width(), bottom);
+    m_started = true;
+    m_pendingFrame = QImage();
+    m_lastScroll = pos;
+    place(frame, region, pos);
+    m_prevFrame = frame;
+    m_prevRegionRows = std::move(region);
+    m_prevPos = m_viewTop;
+    ++m_stitchedFrames;
+    return pos == 0 ? Result::Moved : Result::Appended;
+}
+
+void ScrollStitcher::finalize()
+{
+    if (!m_started && !m_pendingFrame.isNull()) {
+        const QImage pending = m_pendingFrame;
+        m_pendingFrame = QImage();
+        commitInitial(pending);
+    }
+}
+
 ScrollStitcher::Result ScrollStitcher::add(const QImage& frameIn)
 {
     // 全部按物理像素处理：带缩放比的图（如 125% 屏幕截图）在合成时会被 QPainter 按逻辑尺寸缩小
@@ -656,26 +803,27 @@ ScrollStitcher::Result ScrollStitcher::add(const QImage& frameIn)
         m_first = frame;
         m_activeLeft = 0;
         m_activeRight = qMax(1, frame.width() - qMin(m_ignoreRight, frame.width() / 4));
+        m_stitchedFrames = 1;
         return Result::First;
     }
     if (frame.size() != m_first.size())
         return Result::NoMatch;
 
     if (!m_started) {
+        if (!m_streamMode)
+            return commitInitial(frame);
+
+        // 连续录帧模式：先粗测与首帧位移；若位移太小则暂存为待提交帧，待滚出足够距离再锁定吸顶/侧边栏
         const int h = frame.height();
+        const int warmupPx = qBound(16, h / 12, 36);
         int x0 = 0, x1 = qMax(1, frame.width() - qMin(m_ignoreRight, frame.width() / 4));
         bool leftBar = false, rightBar = false;
         detectActiveColumns(m_first, frame, x0, x1, leftBar, rightBar);
-
         const Rows firstRows = analyze(m_first, x0, x1);
         const Rows rows = analyze(frame, x0, x1);
         if (framesNearlySame(rows, firstRows, 0))
             return Result::Unchanged;
 
-        m_top = m_bottom = 0;
-        m_viewTop = 0;
-
-        // 两帧同位置几乎完全相同的行（静止的标题栏等）只在位移 0 处吻合，不参与初始位移搜索
         Rows moving = rows;
         Rows firstMoving = firstRows;
         moving.ignore.resize(size_t(h));
@@ -685,75 +833,78 @@ ScrollStitcher::Result ScrollStitcher::add(const QImage& frameIn)
         firstMoving.ignore = moving.ignore;
 
         int shift = 0;
-        const bool located = locate(frame, 0, moving, m_first, firstMoving, x0, x1, -h + 1, h - 1, shift);
-        if (!located)
+        const bool located = locate(frame, 0, moving, m_first, 0, firstMoving, x0, x1, -h + 1, h - 1, shift);
+        if (!located) {
+            // 突然加速滚离了首帧：先提交已缓存的过渡帧，再走常规桥接路径
+            if (!m_pendingFrame.isNull()) {
+                const QImage pending = m_pendingFrame;
+                m_pendingFrame = QImage();
+                if (commitInitial(pending) == Result::Appended)
+                    return add(frame);
+            }
             return Result::NoMatch;
-        if (shift == 0)
-            return Result::Unchanged; // 只有原地变化（动画、悬停高亮），还没滚动
-
-        // 划出首尾固定区域后在滚动区域内重新验证位移，最多迭代 3 轮直至收敛
-        int top = 0, bottom = 0, pos = 0;
-        Rows region;
-        Rows bodyInitRows;
-        QImage bodyInit;
-        for (int round = 0;; ++round) {
-            bandsFromShift(m_first, firstRows, frame, rows, x0, x1, shift, top, bottom);
-            if (h - top - bottom < kMinChangedRows || round == 3) {
-                m_top = m_bottom = 0;
-                return Result::NoMatch;
-            }
-            m_top = top;
-            m_bottom = bottom;
-            bodyInit = m_first.copy(0, top, m_first.width(), h - top - bottom);
-            bodyInitRows = regionRows(firstRows);
-            region = regionRows(rows);
-            const int m = int(region.profile.size());
-            if (!locate(frame, top, region, bodyInit, bodyInitRows, x0, x1, -m, m, pos) || pos == 0) {
-                m_top = m_bottom = 0;
-                return Result::NoMatch;
-            }
-            if (pos == shift)
-                break;
-            shift = pos;
         }
-
-        m_activeLeft = x0;
-        m_activeRight = x1;
-        m_hasLeftSidebar = leftBar;
-        m_hasRightSidebar = rightBar;
-        if (m_hasLeftSidebar)
-            m_leftSidebarFill = sampleEdgeColor(m_first, 0, m_activeLeft, h - bottom - 1);
-        if (m_hasRightSidebar)
-            m_rightSidebarFill = sampleEdgeColor(m_first, m_activeRight, m_first.width(), h - bottom - 1);
-
-        m_body = std::move(bodyInit);
-        m_bodyRows = std::move(bodyInitRows);
-        m_header = m_first.copy(0, 0, m_first.width(), top);
-        m_footer = m_first.copy(0, m_first.height() - bottom, m_first.width(), bottom);
-        m_started = true;
-        m_lastScroll = pos;
-        place(frame, region, pos);
-        return pos == 0 ? Result::Moved : Result::Appended;
+        if (shift == 0)
+            return Result::Unchanged;
+        if (std::abs(shift) < warmupPx) {
+            m_pendingFrame = frame;
+            return Result::Unchanged;
+        }
+        return commitInitial(frame);
     }
 
     const Rows rows = analyze(frame, m_activeLeft, m_activeRight);
     const Rows region = regionRows(rows);
     const int m = int(region.profile.size());
 
-    // 与当前位置几乎相同：没有滚动
-    if (framesNearlySame(region, m_bodyRows, m_viewTop))
+    // 与上一帧或当前位置几乎相同：没有滚动
+    if ((!m_prevRegionRows.profile.empty() && framesNearlySame(region, m_prevRegionRows, 0))
+        || framesNearlySame(region, m_bodyRows, m_viewTop))
         return Result::Unchanged;
 
-    // 先在当前位置附近找，找不到再搜整个已拼接内容（滚得太快、又滚回已截过的地方）
     int pos = 0;
-    if (!locate(frame, m_top, region, m_body, m_bodyRows, m_activeLeft, m_activeRight, m_viewTop - m, m_viewTop + m,
-                pos)
-        && !locate(frame, m_top, region, m_body, m_bodyRows, m_activeLeft, m_activeRight, -m,
-                   int(m_bodyRows.profile.size()), pos))
+    bool found = false;
+
+    // 优先使用连续帧桥接跟踪：相邻帧重叠率极高（70%~95%），快滑时也稳，再向 m_body 精验对齐以消除累积漂移
+    if (!m_prevFrame.isNull() && !m_prevRegionRows.profile.empty()) {
+        const int maxBridge = qMax(kMinInformativeRows, m * 85 / 100);
+        int dy = 0;
+        double bridgeScore = 0.0;
+        if (locate(frame, m_top, region, m_prevFrame, m_top, m_prevRegionRows, m_activeLeft, m_activeRight,
+                   -maxBridge, maxBridge, dy, &bridgeScore)) {
+            if (dy == 0)
+                return Result::Unchanged;
+            const int predPos = m_prevPos + dy;
+            int snapped = predPos;
+            if (snapToBody(frame, region, predPos, snapped)) {
+                pos = snapped;
+                found = true;
+            } else if (bridgeScore >= 0.85) {
+                pos = predPos;
+                found = true;
+            }
+        }
+    }
+
+    // 桥接未命中时，回退到 m_body 局部 + 全局搜索（例如滚得太快后往回滚重新接上）
+    if (!found) {
+        if (locate(frame, m_top, region, m_body, 0, m_bodyRows, m_activeLeft, m_activeRight, m_viewTop - m,
+                   m_viewTop + m, pos)
+            || locate(frame, m_top, region, m_body, 0, m_bodyRows, m_activeLeft, m_activeRight, -m,
+                      int(m_bodyRows.profile.size()), pos)) {
+            found = true;
+        }
+    }
+
+    if (!found)
         return Result::NoMatch;
 
-    if (pos == m_viewTop)
+    if (pos == m_viewTop) {
+        m_prevFrame = frame;
+        m_prevRegionRows = region;
+        m_prevPos = pos;
         return Result::Unchanged;
+    }
 
     const int bodyH = m_body.height();
     const int grow = qMax(0, -pos) + qMax(0, pos + m - bodyH);
@@ -762,6 +913,10 @@ ScrollStitcher::Result ScrollStitcher::add(const QImage& frameIn)
 
     m_lastScroll = pos - m_viewTop;
     place(frame, region, pos);
+    m_prevFrame = frame;
+    m_prevRegionRows = region;
+    m_prevPos = m_viewTop;
+    ++m_stitchedFrames;
     return grow > 0 ? Result::Appended : Result::Moved;
 }
 
