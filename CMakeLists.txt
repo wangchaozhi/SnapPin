@@ -27,6 +27,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb)
 endif()
 qt_standard_project_setup()
+set(CMAKE_AUTORCC ON)
 
 if(MSVC)
     add_compile_options(/utf-8)
@@ -38,6 +39,7 @@ set(CORE_SOURCES
     src/app/appicon.h src/app/appicon.cpp
     src/app/actionregistry.h src/app/actionregistry.cpp
     src/app/i18n.h src/app/i18n.cpp
+    resources/i18n/i18n.qrc
     src/app/imageutil.h src/app/imageutil.cpp
     src/app/appsettings.h src/app/appsettings.cpp
     src/app/settingsdialog.h src/app/settingsdialog.cpp
@@ -303,6 +305,10 @@ if(SNAPPIN_BUILD_TESTS)
     endif()
     target_include_directories(recordencoder_test PRIVATE src)
     add_test(NAME recordencoder COMMAND recordencoder_test)
+    qt_add_executable(i18n_test tests/i18n_test.cpp src/app/i18n.cpp resources/i18n/i18n.qrc)
+    target_include_directories(i18n_test PRIVATE src)
+    target_link_libraries(i18n_test PRIVATE Qt6::Core)
+    add_test(NAME i18n COMMAND i18n_test)
 endif()
 
 if(WIN32)
