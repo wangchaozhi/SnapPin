@@ -215,24 +215,7 @@ void AppContext::rebuildTrayMenu()
     });
 
     m_trayMenu->addSeparator();
-    if (autostartSupported()) {
-        QAction* a = m_trayMenu->addAction(tr("开机自启"));
-        a->setCheckable(true);
-        a->setChecked(autostartEnabled());
-        connect(m_trayMenu.get(), &QMenu::aboutToShow, a, [a] {
-            const QSignalBlocker block(a);
-            a->setChecked(autostartEnabled());
-        });
-        connect(a, &QAction::toggled, this, [this, a](bool on) {
-            if (setAutostartEnabled(on))
-                return;
-            const QSignalBlocker block(a);
-            a->setChecked(!on);
-            m_tray->showMessage(tr("SnapPin"), tr("无法修改开机自启设置"), QSystemTrayIcon::Warning, 3000);
-        });
-    }
     addActionItem(m_trayMenu.get(), QStringLiteral("settings"));
-    addActionItem(m_trayMenu.get(), QStringLiteral("check_update"));
     addActionItem(m_trayMenu.get(), QStringLiteral("quit"));
 
     const QString captureKeys = m_settings.hotkeys.value(QStringLiteral("capture"));
@@ -296,6 +279,7 @@ void AppContext::openSettings()
     m_platform.hotkeys->unregisterAll();
 
     SettingsDialog dlg(m_settings, m_actions, m_history->directory());
+    connect(&dlg, &SettingsDialog::checkUpdateRequested, this, [this] { m_updater->check(true); });
     if (dlg.exec() == QDialog::Accepted) {
         m_settings = dlg.settings();
         m_settings.save();

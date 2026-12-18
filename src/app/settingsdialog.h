@@ -26,6 +26,9 @@ public:
     bool autostart() const;
     void saveSecrets() const; // 点“确定”后把 API Key 写进系统钥匙串
 
+signals:
+    void checkUpdateRequested();
+
 private:
     QWidget* createGeneralPage(const QString& historyDir);
     QWidget* createHotkeyPage(const ActionRegistry& actions);
