@@ -168,9 +168,6 @@ private:
                 "#ScrollCloseBtn{color:#9ea2ab;background:transparent;border:none;border-radius:10px;"
                 "  font-size:15px;font-weight:600;}"
                 "#ScrollCloseBtn:hover{color:#ffffff;background:rgba(255,255,255,0.12);}"
-                "#ScrollPrimaryBtn{background:rgba(10,132,255,0.22);border:1.5px solid #0a84ff;border-radius:8px;}"
-                "#ScrollPrimaryBtn:hover{background:rgba(10,132,255,0.34);}"
-                "#ScrollPrimaryBtn:pressed{background:rgba(10,132,255,0.44);}"
                 "#ScrollSecBtn{background:#34373e;border:1px solid #444852;border-radius:8px;}"
                 "#ScrollSecBtn:hover{background:#40444d;}"
                 "#ScrollSecBtn:pressed{background:#2d3036;}"));
@@ -190,9 +187,6 @@ private:
                 "#ScrollCloseBtn{color:#7a7f8a;background:transparent;border:none;border-radius:10px;"
                 "  font-size:15px;font-weight:600;}"
                 "#ScrollCloseBtn:hover{color:#1c1e22;background:rgba(0,0,0,0.08);}"
-                "#ScrollPrimaryBtn{background:rgba(0,122,255,0.12);border:1.5px solid #007aff;border-radius:8px;}"
-                "#ScrollPrimaryBtn:hover{background:rgba(0,122,255,0.20);}"
-                "#ScrollPrimaryBtn:pressed{background:rgba(0,122,255,0.28);}"
                 "#ScrollSecBtn{background:#f0f2f5;border:1px solid #dcdfe6;border-radius:8px;}"
                 "#ScrollSecBtn:hover{background:#e5e8ee;}"
                 "#ScrollSecBtn:pressed{background:#dadde5;}"));
@@ -335,7 +329,7 @@ QWidget* ScrollCaptureSession::createPanel()
     pin->setObjectName(QStringLiteral("ScrollSecBtn"));
     pin->setToolTip(tr("贴图"));
     auto* copy = new QPushButton(toolIcon(ToolIcon::Copy), QString(), card);
-    copy->setObjectName(QStringLiteral("ScrollPrimaryBtn"));
+    copy->setObjectName(QStringLiteral("ScrollSecBtn"));
     copy->setToolTip(tr("完成并复制到剪贴板"));
     auto* save = new QPushButton(toolIcon(ToolIcon::Save), QString(), card);
     save->setObjectName(QStringLiteral("ScrollSecBtn"));
