@@ -100,7 +100,7 @@ void AppContext::setupActions()
     m_actions.add(QStringLiteral("record_capture"), tr("录屏"), [this] { startCapture(FinishAction::Record); });
     m_actions.add(QStringLiteral("ocr_capture"), tr("截图识字"), [this] { startCapture(FinishAction::Ocr); });
     m_actions.add(QStringLiteral("translate_capture"), tr("截图翻译"), [this] { startCapture(FinishAction::Translate); });
-    m_actions.add(QStringLiteral("pin_clipboard"), tr("贴剪贴板"), [this] {
+    m_actions.add(QStringLiteral("pin_clipboard"), tr("贴图"), [this] {
         if (!m_pins->pinClipboard() && m_tray)
             m_tray->showMessage(tr("SnapPin"), tr("剪贴板中没有图片或文字"), QSystemTrayIcon::Information, 2000);
     });
@@ -183,14 +183,20 @@ void AppContext::rebuildTrayMenu()
         menu->addAction(text, this, [this, actionId] { m_actions.trigger(actionId); });
     };
 
-    // 核心操作：精简为最常用的 5 项
-    for (const char* id : {"capture", "record_capture", "ocr_capture", "translate_capture", "pin_clipboard"})
+    // 核心高频操作：仅保留 截图 / 录屏 / 贴图 3 项
+    for (const char* id : {"capture", "record_capture", "pin_clipboard"})
         addActionItem(m_trayMenu.get(), QString::fromLatin1(id));
 
     m_trayMenu->addSeparator();
-    addActionItem(m_trayMenu.get(), QStringLiteral("history"));
 
-    // 低频贴图批量操作收进「贴图管理」子菜单，保持一级菜单清爽
+    // 识字 / 翻译 / 历史收进「更多工具」子菜单，快捷键与命令行动作照常生效
+    QMenu* toolsMenu = m_trayMenu->addMenu(tr("更多工具"));
+    addActionItem(toolsMenu, QStringLiteral("ocr_capture"));
+    addActionItem(toolsMenu, QStringLiteral("translate_capture"));
+    toolsMenu->addSeparator();
+    addActionItem(toolsMenu, QStringLiteral("history"));
+
+    // 贴图批量操作收进「贴图管理」子菜单
     QMenu* pinMenu = m_trayMenu->addMenu(tr("贴图管理"));
     addActionItem(pinMenu, QStringLiteral("toggle_pins"));
     addActionItem(pinMenu, QStringLiteral("restore_pin"));
