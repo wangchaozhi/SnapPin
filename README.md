@@ -1,5 +1,7 @@
 # SnapPin
 
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+
 简体中文 | [English](README.en.md)
 
 用 Qt 6 复刻 [Snipaste](https://www.snipaste.com/) 的截图 + 贴图 + 录屏工具（Windows / macOS / Linux）。
@@ -131,3 +133,9 @@ cmake -S . -B build -DSNAPPIN_CODESIGN_IDENTITY="SnapPin Release"
 | `src/ocr` `src/translate` | 离线 PP-OCRv5 文字识别与截图翻译 |
 | `src/pin` | 贴图窗口与管理 |
 | `src/history` `src/update` `src/app` | 截图历史、自动更新、设置与应用上下文 |
+
+## 开源协议
+
+本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。
+
+Copyright © 2025–2026 [wangchaozhi](https://github.com/wangchaozhi). 任何再分发或基于本项目的衍生作品均须保留原作者版权与协议声明、标明修改记录，并以 GPL-3.0 开源。

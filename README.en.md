@@ -1,5 +1,7 @@
 # SnapPin
 
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+
 [简体中文](README.md) | English
 
 A cross-platform screenshot, screen pinning, and screen recording tool built with Qt 6, inspired by [Snipaste](https://www.snipaste.com/) (Windows / macOS / Linux).
@@ -123,3 +125,9 @@ Pushing a `v*` tag triggers GitHub Actions to build and publish a Release.
 | `src/pin` | Pinned image windows and lifecycle management |
 | `src/ocr` `src/translate` | Offline PP-OCRv5 text recognition and screenshot translation |
 | `src/history` `src/update` `src/app` | Capture history, auto-updater, settings, and application context |
+
+## License
+
+This project is licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE).
+
+Copyright © 2025–2026 [wangchaozhi](https://github.com/wangchaozhi). Any redistribution or derivative work must retain the original copyright and license notice, state significant changes, and be distributed under GPL-3.0.
