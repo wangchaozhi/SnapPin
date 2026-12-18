@@ -97,20 +97,20 @@ void AppContext::start()
 void AppContext::setupActions()
 {
     m_actions.add(QStringLiteral("capture"), tr("截图"), [this] { startCapture(); });
-    m_actions.add(QStringLiteral("record_capture"), tr("录屏 (MP4 / GIF)"), [this] { startCapture(FinishAction::Record); });
+    m_actions.add(QStringLiteral("record_capture"), tr("录屏"), [this] { startCapture(FinishAction::Record); });
     m_actions.add(QStringLiteral("ocr_capture"), tr("截图识字"), [this] { startCapture(FinishAction::Ocr); });
     m_actions.add(QStringLiteral("translate_capture"), tr("截图翻译"), [this] { startCapture(FinishAction::Translate); });
-    m_actions.add(QStringLiteral("pin_clipboard"), tr("贴图（剪贴板）"), [this] {
+    m_actions.add(QStringLiteral("pin_clipboard"), tr("贴剪贴板"), [this] {
         if (!m_pins->pinClipboard() && m_tray)
             m_tray->showMessage(tr("SnapPin"), tr("剪贴板中没有图片或文字"), QSystemTrayIcon::Information, 2000);
     });
-    m_actions.add(QStringLiteral("toggle_pins"), tr("隐藏/显示所有贴图"), [this] { m_pins->toggleVisible(); });
-    m_actions.add(QStringLiteral("close_pins"), tr("关闭所有贴图"), [this] { m_pins->closeAll(); });
+    m_actions.add(QStringLiteral("toggle_pins"), tr("隐藏 / 显示全部"), [this] { m_pins->toggleVisible(); });
+    m_actions.add(QStringLiteral("close_pins"), tr("关闭全部"), [this] { m_pins->closeAll(); });
     m_actions.add(QStringLiteral("restore_pin"), tr("恢复关闭的贴图"), [this] {
         if (!m_pins->restoreClosed())
             m_tray->showMessage(tr("SnapPin"), tr("没有可恢复的贴图"), QSystemTrayIcon::Information, 2000);
     });
-    m_actions.add(QStringLiteral("toggle_click_through"), tr("切换贴图的鼠标穿透"), [this] {
+    m_actions.add(QStringLiteral("toggle_click_through"), tr("切换鼠标穿透"), [this] {
         switch (m_pins->toggleClickThroughAt(QCursor::pos())) {
         case PinManager::ClickThroughToggle::ClearedAll:
             m_tray->showMessage(tr("SnapPin"), tr("已取消所有贴图的鼠标穿透"), QSystemTrayIcon::Information, 2000);
@@ -125,7 +125,7 @@ void AppContext::setupActions()
     });
     m_actions.add(QStringLiteral("history"), tr("截图历史"), [this] { openHistory(); });
     m_actions.add(QStringLiteral("settings"), tr("设置..."), [this] { openSettings(); });
-    m_actions.add(QStringLiteral("check_update"), tr("检查更新..."), [this] { m_updater->check(true); });
+    m_actions.add(QStringLiteral("check_update"), tr("检查更新"), [this] { m_updater->check(true); });
     m_actions.add(QStringLiteral("quit"), tr("退出"), [] { QApplication::quit(); });
     // 截图会话期间的全局 Esc 兜底：即使多屏 / 全屏空间下遮罩未拿到系统键盘焦点，按 Esc 也能立刻退出截图
     m_actions.add(QStringLiteral("capture_escape"), QString(), [this] {
@@ -174,46 +174,50 @@ void AppContext::setupTray()
 
 void AppContext::rebuildTrayMenu()
 {
-    static const char* const kMenu[] = {"capture", "record_capture", "ocr_capture", "translate_capture", "pin_clipboard", nullptr,
-                                        "history", "toggle_pins", "close_pins", "restore_pin", "toggle_click_through", nullptr,
-                                        "autostart", "settings", "check_update", "quit"};
     m_trayMenu->clear();
-    for (const char* id : kMenu) {
-        if (!id) {
-            m_trayMenu->addSeparator();
-            continue;
-        }
-        const QString actionId = QString::fromLatin1(id);
-        if (actionId == QLatin1String("autostart")) {
-            // 开机自启：直接读写系统里的启动项（和设置里的“开机时自动启动”是同一个开关）
-            if (!autostartSupported())
-                continue;
-            QAction* a = m_trayMenu->addAction(tr("开机自启"));
-            a->setCheckable(true);
-            a->setChecked(autostartEnabled());
-            // 用户可能在系统设置里改过登录项，每次展开托盘菜单时同步一下勾选状态
-            connect(m_trayMenu.get(), &QMenu::aboutToShow, a, [a] {
-                const QSignalBlocker block(a);
-                a->setChecked(autostartEnabled());
-            });
-            connect(a, &QAction::toggled, this, [this, a](bool on) {
-                if (setAutostartEnabled(on))
-                    return;
-                const QSignalBlocker block(a);
-                a->setChecked(!on);
-                m_tray->showMessage(tr("SnapPin"), tr("无法修改开机自启设置"), QSystemTrayIcon::Warning, 3000);
-            });
-            continue;
-        }
-        // 鼠标穿透用快捷键切换；只有没设快捷键时才放进托盘菜单，免得穿透后没法恢复
-        if (actionId == QLatin1String("toggle_click_through") && !m_settings.hotkeys.value(actionId).isEmpty())
-            continue;
+    auto addActionItem = [this](QMenu* menu, const QString& actionId) {
         QString text = m_actions.text(actionId);
         const QString keys = m_settings.hotkeys.value(actionId);
         if (!keys.isEmpty())
             text += QLatin1Char('\t') + QKeySequence(keys).toString(QKeySequence::NativeText);
-        m_trayMenu->addAction(text, this, [this, actionId] { m_actions.trigger(actionId); });
+        menu->addAction(text, this, [this, actionId] { m_actions.trigger(actionId); });
+    };
+
+    // 核心操作：精简为最常用的 5 项
+    for (const char* id : {"capture", "record_capture", "ocr_capture", "translate_capture", "pin_clipboard"})
+        addActionItem(m_trayMenu.get(), QString::fromLatin1(id));
+
+    m_trayMenu->addSeparator();
+    addActionItem(m_trayMenu.get(), QStringLiteral("history"));
+
+    // 低频贴图批量操作收进「贴图管理」子菜单，保持一级菜单清爽
+    QMenu* pinMenu = m_trayMenu->addMenu(tr("贴图管理"));
+    addActionItem(pinMenu, QStringLiteral("toggle_pins"));
+    addActionItem(pinMenu, QStringLiteral("restore_pin"));
+    addActionItem(pinMenu, QStringLiteral("close_pins"));
+    if (m_settings.hotkeys.value(QStringLiteral("toggle_click_through")).isEmpty())
+        addActionItem(pinMenu, QStringLiteral("toggle_click_through"));
+
+    m_trayMenu->addSeparator();
+    if (autostartSupported()) {
+        QAction* a = m_trayMenu->addAction(tr("开机自启"));
+        a->setCheckable(true);
+        a->setChecked(autostartEnabled());
+        connect(m_trayMenu.get(), &QMenu::aboutToShow, a, [a] {
+            const QSignalBlocker block(a);
+            a->setChecked(autostartEnabled());
+        });
+        connect(a, &QAction::toggled, this, [this, a](bool on) {
+            if (setAutostartEnabled(on))
+                return;
+            const QSignalBlocker block(a);
+            a->setChecked(!on);
+            m_tray->showMessage(tr("SnapPin"), tr("无法修改开机自启设置"), QSystemTrayIcon::Warning, 3000);
+        });
     }
+    addActionItem(m_trayMenu.get(), QStringLiteral("settings"));
+    addActionItem(m_trayMenu.get(), QStringLiteral("check_update"));
+    addActionItem(m_trayMenu.get(), QStringLiteral("quit"));
 
     const QString captureKeys = m_settings.hotkeys.value(QStringLiteral("capture"));
     m_tray->setToolTip(captureKeys.isEmpty()
