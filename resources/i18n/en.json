@@ -262,6 +262,7 @@
   "译文由 %1 提供，在本机完成，文字没有发出本机": "Translated locally by %1 (no data left this device)",
   "语言：": "Language:",
   "请先填写 API Key": "Please enter an API Key first",
+  "请按下快捷键…": "Press a shortcut…",
   "请求超时（%1 秒未响应），请检查网络或代理设置": "Request timed out (%1s); please check network or proxy settings",
   "贴图": "Pin",
   "贴图 (Ctrl+T)": "Pin to Screen (Ctrl+T)",
