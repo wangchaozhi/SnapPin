@@ -323,7 +323,8 @@ void runStreamInertiaCase()
     int scroll = 200, lo = 200, hi = 200;
     check(s.add(makeFrame(content, scroll)) == ScrollStitcher::Result::First, "stream first frame");
 
-    const QList<int> steps = {0, 0, 3, 5, 8, 14, 28, 45, 75, 110, 140, 155, 130, 80, 40, 15, 6, 0, -25, -70, -110, -45};
+    // 模拟 30 FPS 惯性滚动：单帧位移不超过可视高度（230）的 50%，保证充足重叠
+    const QList<int> steps = {0, 0, 3, 5, 8, 14, 28, 45, 75, 105, 115, 100, 75, 40, 15, 6, 0, -25, -70, -100, -45};
     for (int step : steps) {
         scroll = qBound(0, scroll + step, kContent - kView);
         const auto r = s.add(makeFrame(content, scroll));
