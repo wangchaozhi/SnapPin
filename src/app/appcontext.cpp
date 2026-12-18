@@ -280,6 +280,10 @@ void AppContext::openSettings()
 
     SettingsDialog dlg(m_settings, m_actions, m_history->directory());
     connect(&dlg, &SettingsDialog::checkUpdateRequested, this, [this] { m_updater->check(true); });
+    connect(&dlg, &SettingsDialog::languagePreviewChanged, this, [this](const QString&) {
+        setupActions();
+        rebuildTrayMenu();
+    });
     if (dlg.exec() == QDialog::Accepted) {
         m_settings = dlg.settings();
         m_settings.save();

@@ -2,6 +2,7 @@
 
 #include "actionregistry.h"
 #include "appicon.h"
+#include "i18n.h"
 #include "imageutil.h"
 #include "platform/platform.h"
 #include "translate/openaiengine.h"
@@ -10,6 +11,7 @@
 #include "translate/systemengine.h"
 #endif
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -32,6 +34,7 @@
 #include <QAction>
 #include <QSpinBox>
 #include <QTabWidget>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -39,22 +42,45 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, const ActionRegistry
                                QWidget* parent)
     : QDialog(parent)
     , m_settings(settings)
+    , m_actions(actions)
+    , m_historyDir(historyDir)
+    , m_autostartChecked(autostartEnabled())
 {
-    setWindowTitle(tr("设置 - SnapPin"));
     setMinimumWidth(460);
 
-    auto* tabs = new QTabWidget(this);
-    tabs->addTab(createGeneralPage(historyDir), tr("常规"));
-    tabs->addTab(createHotkeyPage(actions), tr("快捷键"));
-    tabs->addTab(createTranslatePage(), tr("翻译"));
-
+    m_rootLayout = new QVBoxLayout(this);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    m_okBtn = buttons->button(QDialogButtonBox::Ok);
+    m_cancelBtn = buttons->button(QDialogButtonBox::Cancel);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    m_rootLayout->addWidget(buttons);
 
-    auto* layout = new QVBoxLayout(this);
-    layout->addWidget(tabs);
-    layout->addWidget(buttons);
+    rebuildUi();
+}
+
+void SettingsDialog::rebuildUi()
+{
+    const int prevTab = m_tabs ? m_tabs->currentIndex() : 0;
+    if (m_tabs) {
+        m_rootLayout->removeWidget(m_tabs);
+        delete m_tabs;
+        m_tabs = nullptr;
+    }
+    m_hotkeyEdits.clear();
+
+    setWindowTitle(tr("设置 - SnapPin"));
+    if (m_okBtn)
+        m_okBtn->setText(tr("确定"));
+    if (m_cancelBtn)
+        m_cancelBtn->setText(tr("取消"));
+
+    m_tabs = new QTabWidget(this);
+    m_tabs->addTab(createGeneralPage(m_historyDir), tr("常规"));
+    m_tabs->addTab(createHotkeyPage(m_actions), tr("快捷键"));
+    m_tabs->addTab(createTranslatePage(), tr("翻译"));
+    m_tabs->setCurrentIndex(qBound(0, prevTab, m_tabs->count() - 1));
+    m_rootLayout->insertWidget(0, m_tabs);
 }
 
 QWidget* SettingsDialog::createGeneralPage(const QString& historyDir)
@@ -66,7 +92,7 @@ QWidget* SettingsDialog::createGeneralPage(const QString& historyDir)
     auto* startupLayout = new QVBoxLayout(startup);
     m_autostart = new QCheckBox(tr("开机时自动启动"), startup);
     m_autostart->setEnabled(autostartSupported());
-    m_autostart->setChecked(autostartEnabled());
+    m_autostart->setChecked(m_autostartChecked);
     startupLayout->addWidget(m_autostart);
     m_autoUpdate = new QCheckBox(tr("自动检查更新（当前版本 %1）").arg(QStringLiteral(APP_VERSION)), startup);
     m_autoUpdate->setChecked(m_settings.autoUpdate);
@@ -94,6 +120,20 @@ QWidget* SettingsDialog::createGeneralPage(const QString& historyDir)
     m_language->addItem(QStringLiteral("English"), QStringLiteral("en"));
     m_language->addItem(QStringLiteral("日本語"), QStringLiteral("ja"));
     m_language->setCurrentIndex(qMax(0, m_language->findData(m_settings.language)));
+    connect(m_language, &QComboBox::currentIndexChanged, this, [this] {
+        const QString nextLang = m_language->currentData().toString();
+        if (nextLang == m_settings.language)
+            return;
+        // 暂存当前未提交的编辑内容，立刻切换语言并刷新整个设置对话框（延后到事件循环，避免销毁自身信号源）
+        m_autostartChecked = m_autostart->isChecked();
+        if (m_openAiKey && !m_currentKeySecret.isEmpty())
+            m_pendingKeys.insert(m_currentKeySecret, m_openAiKey->text().trimmed());
+        m_settings = settings();
+        m_settings.language = nextLang;
+        installAppTranslator(*qApp, nextLang);
+        emit languagePreviewChanged(nextLang);
+        QTimer::singleShot(0, this, &SettingsDialog::rebuildUi);
+    });
     appearanceForm->addRow(tr("语言："), m_language);
     layout->addWidget(appearance);
 
