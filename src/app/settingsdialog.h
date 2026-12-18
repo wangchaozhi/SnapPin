@@ -15,6 +15,8 @@ class QNetworkAccessManager;
 class QNetworkReply;
 class QPushButton;
 class QSpinBox;
+class QTabWidget;
+class QVBoxLayout;
 
 class SettingsDialog : public QDialog {
     Q_OBJECT
@@ -28,8 +30,10 @@ public:
 
 signals:
     void checkUpdateRequested();
+    void languagePreviewChanged(const QString& lang);
 
 private:
+    void rebuildUi();
     QWidget* createGeneralPage(const QString& historyDir);
     QWidget* createHotkeyPage(const ActionRegistry& actions);
     QWidget* createTranslatePage();
@@ -37,6 +41,13 @@ private:
     void refreshModels(bool interactive);
 
     AppSettings m_settings;
+    const ActionRegistry& m_actions;
+    QString m_historyDir;
+    bool m_autostartChecked = false;
+    QVBoxLayout* m_rootLayout = nullptr;
+    QTabWidget* m_tabs = nullptr;
+    QPushButton* m_okBtn = nullptr;
+    QPushButton* m_cancelBtn = nullptr;
     QCheckBox* m_autostart = nullptr;
     QCheckBox* m_autoUpdate = nullptr;
     QComboBox* m_backend = nullptr;
