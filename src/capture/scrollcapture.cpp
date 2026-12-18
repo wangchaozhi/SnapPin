@@ -168,12 +168,10 @@ private:
                 "#ScrollCloseBtn{color:#9ea2ab;background:transparent;border:none;border-radius:10px;"
                 "  font-size:15px;font-weight:600;}"
                 "#ScrollCloseBtn:hover{color:#ffffff;background:rgba(255,255,255,0.12);}"
-                "#ScrollPrimaryBtn{color:#ffffff;background:#0a84ff;border:none;border-radius:7px;"
-                "  padding:6px 10px;font-size:12px;font-weight:600;}"
-                "#ScrollPrimaryBtn:hover{background:#2493ff;}"
-                "#ScrollPrimaryBtn:pressed{background:#006ee6;}"
-                "#ScrollSecBtn{color:#e6e8ec;background:#34373e;border:1px solid #444852;border-radius:7px;"
-                "  padding:5px 8px;font-size:12px;}"
+                "#ScrollPrimaryBtn{background:rgba(10,132,255,0.22);border:1.5px solid #0a84ff;border-radius:8px;}"
+                "#ScrollPrimaryBtn:hover{background:rgba(10,132,255,0.34);}"
+                "#ScrollPrimaryBtn:pressed{background:rgba(10,132,255,0.44);}"
+                "#ScrollSecBtn{background:#34373e;border:1px solid #444852;border-radius:8px;}"
                 "#ScrollSecBtn:hover{background:#40444d;}"
                 "#ScrollSecBtn:pressed{background:#2d3036;}"));
         } else {
@@ -192,12 +190,10 @@ private:
                 "#ScrollCloseBtn{color:#7a7f8a;background:transparent;border:none;border-radius:10px;"
                 "  font-size:15px;font-weight:600;}"
                 "#ScrollCloseBtn:hover{color:#1c1e22;background:rgba(0,0,0,0.08);}"
-                "#ScrollPrimaryBtn{color:#ffffff;background:#007aff;border:none;border-radius:7px;"
-                "  padding:6px 10px;font-size:12px;font-weight:600;}"
-                "#ScrollPrimaryBtn:hover{background:#1888ff;}"
-                "#ScrollPrimaryBtn:pressed{background:#0066d6;}"
-                "#ScrollSecBtn{color:#25282e;background:#f0f2f5;border:1px solid #dcdfe6;border-radius:7px;"
-                "  padding:5px 8px;font-size:12px;}"
+                "#ScrollPrimaryBtn{background:rgba(0,122,255,0.12);border:1.5px solid #007aff;border-radius:8px;}"
+                "#ScrollPrimaryBtn:hover{background:rgba(0,122,255,0.20);}"
+                "#ScrollPrimaryBtn:pressed{background:rgba(0,122,255,0.28);}"
+                "#ScrollSecBtn{background:#f0f2f5;border:1px solid #dcdfe6;border-radius:8px;}"
                 "#ScrollSecBtn:hover{background:#e5e8ee;}"
                 "#ScrollSecBtn:pressed{background:#dadde5;}"));
         }
@@ -335,26 +331,33 @@ QWidget* ScrollCaptureSession::createPanel()
     m_status->setWordWrap(true);
     m_status->hide();
 
-    auto* copy = new QPushButton(tr("复制完成"), card);
+    auto* pin = new QPushButton(toolIcon(ToolIcon::Pin), QString(), card);
+    pin->setObjectName(QStringLiteral("ScrollSecBtn"));
+    pin->setToolTip(tr("贴图"));
+    auto* copy = new QPushButton(toolIcon(ToolIcon::Copy), QString(), card);
     copy->setObjectName(QStringLiteral("ScrollPrimaryBtn"));
     copy->setToolTip(tr("完成并复制到剪贴板"));
-    auto* pin = new QPushButton(toolIcon(ToolIcon::Pin), tr("贴图"), card);
-    pin->setObjectName(QStringLiteral("ScrollSecBtn"));
-    auto* save = new QPushButton(toolIcon(ToolIcon::Save), tr("保存"), card);
+    auto* save = new QPushButton(toolIcon(ToolIcon::Save), QString(), card);
     save->setObjectName(QStringLiteral("ScrollSecBtn"));
-    for (QPushButton* b : {copy, pin, save}) {
+    save->setToolTip(tr("保存"));
+    for (QPushButton* b : {pin, copy, save}) {
+        b->setFixedSize(40, 32);
         b->setCursor(Qt::PointingHandCursor);
         b->setFocusPolicy(Qt::NoFocus);
-        b->setIconSize(QSize(15, 15));
+        b->setIconSize(QSize(18, 18));
     }
-    connect(copy, &QPushButton::clicked, this, [this] { finish(FinishAction::Copy); });
     connect(pin, &QPushButton::clicked, this, [this] { finish(FinishAction::Pin); });
+    connect(copy, &QPushButton::clicked, this, [this] { finish(FinishAction::Copy); });
     connect(save, &QPushButton::clicked, this, [this] { finish(FinishAction::Save); });
 
-    auto* secRow = new QHBoxLayout;
-    secRow->setSpacing(6);
-    secRow->addWidget(pin);
-    secRow->addWidget(save);
+    auto* actionRow = new QHBoxLayout;
+    actionRow->setContentsMargins(0, 2, 0, 0);
+    actionRow->setSpacing(10);
+    actionRow->addStretch();
+    actionRow->addWidget(pin);
+    actionRow->addWidget(copy);
+    actionRow->addWidget(save);
+    actionRow->addStretch();
 
     auto* layout = new QVBoxLayout(card);
     layout->setContentsMargins(12, 10, 12, 12);
@@ -363,8 +366,7 @@ QWidget* ScrollCaptureSession::createPanel()
     layout->addWidget(hint);
     layout->addWidget(m_preview, 0, Qt::AlignHCenter);
     layout->addWidget(m_status);
-    layout->addWidget(copy);
-    layout->addLayout(secRow);
+    layout->addLayout(actionRow);
     return panel;
 }
 

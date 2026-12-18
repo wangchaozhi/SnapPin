@@ -33,6 +33,7 @@ public:
     ~ScrollCaptureSession() override;
 
     void start();
+    void cancel() { close(); }
 
 signals:
     void finished(const QImage& image, const QRect& globalRect, FinishAction action);
