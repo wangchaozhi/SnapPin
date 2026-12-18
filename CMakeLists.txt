@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 # 发布构建由 CI 根据 tag（v1.2.3）传入版本号
-set(SNAPPIN_VERSION "0.2.50" CACHE STRING "Application version")
+set(SNAPPIN_VERSION "0.2.51" CACHE STRING "Application version")
 # 自动更新从这个仓库的 GitHub Releases 获取新版本
 set(SNAPPIN_GITHUB_REPO "wangchaozhi/SnapPin" CACHE STRING "owner/repo for update checks")
 # 版本号错了自动更新会反复提示，宁可构建失败
@@ -294,7 +294,8 @@ if(SNAPPIN_BUILD_TESTS)
         target_link_libraries(recordencoder_test PRIVATE Qt6::Gui "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework Foundation")
     elseif(WIN32)
         qt_add_executable(recordencoder_test tests/recordencoder_test.cpp src/record/gifencoder.cpp src/record/win/winmp4encoder.cpp)
-        target_link_libraries(recordencoder_test PRIVATE Qt6::Gui mfplat mfreadwrite mfuuid)
+        target_compile_definitions(recordencoder_test PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+        target_link_libraries(recordencoder_test PRIVATE Qt6::Gui ole32 mfplat mfreadwrite mfuuid)
     else()
         qt_add_executable(recordencoder_test tests/recordencoder_test.cpp src/record/gifencoder.cpp src/record/linux/linuxmp4encoder.cpp)
         target_link_libraries(recordencoder_test PRIVATE Qt6::Gui)

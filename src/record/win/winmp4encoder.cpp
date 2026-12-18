@@ -1,13 +1,19 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include "record/mp4encoder.h"
 
 #include <QFile>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include <objbase.h>
 #include <wrl/client.h>
 
 using Microsoft::WRL::ComPtr;
@@ -36,8 +42,12 @@ public:
         if (QFile::exists(filePath))
             QFile::remove(filePath);
 
+        const HRESULT coHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        m_comInit = SUCCEEDED(coHr);
+
         if (FAILED(MFStartup(MF_VERSION))) {
             m_error = QStringLiteral("无法初始化 Windows Media Foundation");
+            cleanup();
             return false;
         }
         m_mfStarted = true;
@@ -164,6 +174,10 @@ private:
             MFShutdown();
             m_mfStarted = false;
         }
+        if (m_comInit) {
+            CoUninitialize();
+            m_comInit = false;
+        }
     }
 
     ComPtr<IMFSinkWriter> m_writer;
@@ -172,6 +186,7 @@ private:
     int m_height = 0;
     int m_fps = 30;
     qint64 m_lastPtsMs = -1;
+    bool m_comInit = false;
     bool m_mfStarted = false;
     bool m_opened = false;
     QString m_error;
