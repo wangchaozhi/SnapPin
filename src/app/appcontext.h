@@ -11,6 +11,7 @@
 
 class CaptureSession;
 class ScrollCaptureSession;
+class RecordCaptureSession;
 class HistoryStore;
 class HistoryWindow;
 class PinManager;
@@ -52,6 +53,7 @@ private:
     void editPin(PinWindow* pin);
     void handleCaptureResult(const QImage& image, const QRect& globalRect, FinishAction action, PinWindow* editTarget);
     void startLongCapture(const QRect& globalRect);
+    void startRecordCapture(const QRect& globalRect);
     void pinImage(QImage image);
 
     Platform m_platform;
@@ -68,6 +70,7 @@ private:
     std::unique_ptr<QMenu> m_trayMenu;
     QPointer<CaptureSession> m_session;
     QPointer<ScrollCaptureSession> m_scrollSession;
+    QPointer<RecordCaptureSession> m_recordSession;
     QPointer<HistoryWindow> m_historyWindow;
     bool m_settingsOpen = false;
     QString m_quickSavedFolder; // 快速保存后点击托盘通知打开这个文件夹

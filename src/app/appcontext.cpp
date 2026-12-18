@@ -3,6 +3,7 @@
 #include "appicon.h"
 #include "capture/capturesession.h"
 #include "capture/scrollcapture.h"
+#include "record/recordcapture.h"
 #include "history/historystore.h"
 #include "history/historywindow.h"
 #include "imageutil.h"
@@ -75,6 +76,7 @@ AppContext::~AppContext()
 {
     delete m_session;
     delete m_scrollSession;
+    delete m_recordSession;
     delete m_historyWindow;
 }
 
@@ -90,6 +92,7 @@ void AppContext::start()
 void AppContext::setupActions()
 {
     m_actions.add(QStringLiteral("capture"), tr("截图"), [this] { startCapture(); });
+    m_actions.add(QStringLiteral("record_capture"), tr("录屏 (MP4 / GIF)"), [this] { startCapture(FinishAction::Record); });
     m_actions.add(QStringLiteral("ocr_capture"), tr("截图识字"), [this] { startCapture(FinishAction::Ocr); });
     m_actions.add(QStringLiteral("translate_capture"), tr("截图翻译"), [this] { startCapture(FinishAction::Translate); });
     m_actions.add(QStringLiteral("pin_clipboard"), tr("贴图（剪贴板）"), [this] {
@@ -153,7 +156,7 @@ void AppContext::setupTray()
 
 void AppContext::rebuildTrayMenu()
 {
-    static const char* const kMenu[] = {"capture", "ocr_capture", "translate_capture", "pin_clipboard", nullptr,
+    static const char* const kMenu[] = {"capture", "record_capture", "ocr_capture", "translate_capture", "pin_clipboard", nullptr,
                                         "history", "toggle_pins", "close_pins", "restore_pin", "toggle_click_through", nullptr,
                                         "autostart", "settings", "check_update", "quit"};
     m_trayMenu->clear();
@@ -327,9 +330,14 @@ void AppContext::handleCaptureResult(const QImage& image, const QRect& globalRec
         startLongCapture(globalRect);
         return;
     }
+    if (action == FinishAction::Record) {
+        startRecordCapture(globalRect);
+        return;
+    }
     m_history->add(image);
     switch (action) {
     case FinishAction::LongCapture:
+    case FinishAction::Record:
         break;
     case FinishAction::Copy:
         QGuiApplication::clipboard()->setImage(image);
@@ -423,6 +431,22 @@ void AppContext::startLongCapture(const QRect& globalRect)
             });
     connect(m_scrollSession, &ScrollCaptureSession::closed, m_scrollSession, &QObject::deleteLater);
     m_scrollSession->start();
+}
+
+void AppContext::startRecordCapture(const QRect& globalRect)
+{
+    if (m_recordSession || m_scrollSession)
+        return;
+    QScreen* screen = QGuiApplication::screenAt(globalRect.center());
+    if (!screen)
+        return;
+    m_recordSession = new RecordCaptureSession(m_platform.capturer.get(), m_settings, screen, globalRect, this);
+    connect(m_recordSession, &RecordCaptureSession::finished, this,
+            [this](const QString& path, RecordCaptureSession::Format) {
+                m_quickSavedFolder = QFileInfo(path).absolutePath();
+            });
+    connect(m_recordSession, &RecordCaptureSession::closed, m_recordSession, &QObject::deleteLater);
+    m_recordSession->start();
 }
 
 void AppContext::pinImage(QImage image)

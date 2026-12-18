@@ -6,6 +6,7 @@ const QList<AppSettings::HotkeyDefault>& AppSettings::hotkeyDefaults()
 {
     static const QList<HotkeyDefault> defaults = {
         {QStringLiteral("capture"), QStringLiteral("F1")},
+        {QStringLiteral("record_capture"), QString()},
         {QStringLiteral("ocr_capture"), QString()},
         {QStringLiteral("translate_capture"), QString()},
         {QStringLiteral("pin_clipboard"), QStringLiteral("F3")},

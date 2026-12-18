@@ -7,6 +7,8 @@
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
+#include <array>
+#include <cstdint>
 #include <vector>
 
 class IScreenCapturer;
@@ -64,10 +66,15 @@ private:
     bool m_statusWarning = false;
     bool m_closed = false;
     struct FrameSig {
-        std::vector<size_t> hash;
+        static constexpr int kBins = 32;
+        static constexpr int kDim = kBins * 3;
+        int x0 = 0;
+        int x1 = 0;
+        std::vector<std::array<uint8_t, kDim>> profile;
         std::vector<bool> uniform;
     };
     FrameSig signature(const QImage& img) const;
+    static bool nearlyIdentical(const FrameSig& a, const FrameSig& b);
     static bool noMotion(const FrameSig& a, const FrameSig& b);
 
     FrameSig m_lastSig;          // 上一次截到的帧
