@@ -19,6 +19,7 @@ public:
     void start();
     // 编辑已有图片（贴图）：把图片按原始大小合成到所在屏幕的截图上，并预先选中它
     void startEdit(const QImage& image, const QPoint& globalTopLeft);
+    void cancel();
 
 signals:
     void finished(const QImage& image, const QRect& globalRect, FinishAction action);

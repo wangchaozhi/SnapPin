@@ -13,6 +13,7 @@ UINT toVirtualKey(Qt::Key key)
     if ((key >= Qt::Key_A && key <= Qt::Key_Z) || (key >= Qt::Key_0 && key <= Qt::Key_9))
         return UINT(key); // 与 ASCII 一致
     switch (key) {
+    case Qt::Key_Escape: return VK_ESCAPE;
     case Qt::Key_Print: return VK_SNAPSHOT;
     case Qt::Key_Space: return VK_SPACE;
     case Qt::Key_Insert: return VK_INSERT;
@@ -62,6 +63,18 @@ bool WinHotkeyManager::registerHotkey(const QString& actionId, const QKeySequenc
         return false;
     m_ids.insert(id, actionId);
     return true;
+}
+
+void WinHotkeyManager::unregisterHotkey(const QString& actionId)
+{
+    for (auto it = m_ids.begin(); it != m_ids.end();) {
+        if (it.value() == actionId) {
+            UnregisterHotKey(nullptr, it.key());
+            it = m_ids.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void WinHotkeyManager::unregisterAll()

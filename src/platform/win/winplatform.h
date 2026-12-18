@@ -51,6 +51,7 @@ public:
     ~WinHotkeyManager() override;
 
     bool registerHotkey(const QString& actionId, const QKeySequence& seq) override;
+    void unregisterHotkey(const QString& actionId) override;
     void unregisterAll() override;
     bool nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result) override;
 

@@ -60,6 +60,10 @@ void applyLayer(QWidget* w, FloatingLayer layer, bool allowActivate)
     win.acceptsMouseMovedEvents = YES;
     const bool takesFocus = !w->testAttribute(Qt::WA_ShowWithoutActivating)
                             && !(w->windowFlags() & Qt::WindowDoesNotAcceptFocus);
+    if (takesFocus && [win isKindOfClass:[NSPanel class]]) {
+        // Qt::Tool 在 macOS 上可能带 NonactivatingPanel 标志，导致副屏遮罩无法成为 key window 而收不到 Esc
+        win.styleMask &= ~NSWindowStyleMaskNonactivatingPanel;
+    }
     if (allowActivate && takesFocus) {
         // 快捷键触发时前台是别的程序，不切过来遮罩收不到键盘输入
 #pragma clang diagnostic push
@@ -95,15 +99,16 @@ public:
             if (type != QEvent::Show && QApplication::activeModalWidget())
                 return false;
             auto* w = static_cast<QWidget*>(obj);
-            const bool allowActivate = (type == QEvent::Show);
+            const bool cursorInside = w->frameGeometry().contains(QCursor::pos());
+            const bool allowActivate = (type == QEvent::Show) && (m_layer != FloatingLayer::Overlay || cursorInside);
             applyLayer(w, m_layer, allowActivate);
             if (type == QEvent::Show) {
                 // Qt 在原生窗口真正显示时可能重设层级，事件循环回来后再设一次（若期间已隐藏或弹了模态窗则不再拉起）。
                 // 多屏下只让当前活跃窗口（或光标所在窗口）抢占 key window，避免副屏遮罩互相抢焦点
                 QTimer::singleShot(0, this, [this] {
                     if (m_widget && m_widget->isVisible() && !QApplication::activeModalWidget()) {
-                        const bool cursorInside = m_widget->frameGeometry().contains(QCursor::pos());
-                        applyLayer(m_widget, m_layer, m_widget->isActiveWindow() || cursorInside);
+                        const bool inside = m_widget->frameGeometry().contains(QCursor::pos());
+                        applyLayer(m_widget, m_layer, m_widget->isActiveWindow() || inside);
                     }
                 });
             }

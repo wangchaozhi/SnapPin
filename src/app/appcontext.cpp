@@ -22,7 +22,11 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
+#include <QKeyEvent>
+#include <QLineEdit>
 #include <QMenu>
+#include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QUrl>
 #include <QScreen>
 #include <QSignalBlocker>
@@ -122,6 +126,19 @@ void AppContext::setupActions()
     m_actions.add(QStringLiteral("settings"), tr("设置..."), [this] { openSettings(); });
     m_actions.add(QStringLiteral("check_update"), tr("检查更新..."), [this] { m_updater->check(true); });
     m_actions.add(QStringLiteral("quit"), tr("退出"), [] { QApplication::quit(); });
+    // 截图会话期间的全局 Esc 兜底：即使多屏 / 全屏空间下遮罩未拿到系统键盘焦点，按 Esc 也能立刻退出截图
+    m_actions.add(QStringLiteral("capture_escape"), QString(), [this] {
+        if (!m_session)
+            return;
+        if (QWidget* focus = QApplication::focusWidget()) {
+            if (qobject_cast<QTextEdit*>(focus) || qobject_cast<QPlainTextEdit*>(focus) || qobject_cast<QLineEdit*>(focus)) {
+                QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                QApplication::sendEvent(focus, &press);
+                return;
+            }
+        }
+        m_session->cancel();
+    });
 }
 
 void AppContext::setupTray()
@@ -281,6 +298,7 @@ void AppContext::openHistory()
 CaptureSession* AppContext::newSession(PinWindow* editTarget, FinishAction copyAction)
 {
     m_session = new CaptureSession(m_platform.capturer.get(), m_platform.windowFinder.get(), this);
+    m_platform.hotkeys->registerHotkey(QStringLiteral("capture_escape"), QKeySequence(Qt::Key_Escape));
     QPointer<PinWindow> target(editTarget);
     connect(m_session, &CaptureSession::finished, this,
             [this, target, copyAction](const QImage& image, const QRect& rect, FinishAction action) {
@@ -291,7 +309,8 @@ CaptureSession* AppContext::newSession(PinWindow* editTarget, FinishAction copyA
                     handleCaptureResult(image, rect, action, target);
                 });
             });
-    connect(m_session, &CaptureSession::closed, this, [target] {
+    connect(m_session, &CaptureSession::closed, this, [this, target] {
+        m_platform.hotkeys->unregisterHotkey(QStringLiteral("capture_escape"));
         if (target) // 编辑结束（无论完成或取消）恢复原贴图
             target->show();
     });
@@ -301,7 +320,7 @@ CaptureSession* AppContext::newSession(PinWindow* editTarget, FinishAction copyA
 
 void AppContext::startCapture(FinishAction copyAction)
 {
-    if (m_session || m_scrollSession || m_settingsOpen || QApplication::activeModalWidget()) // 已在截图中，或有模态弹窗打开
+    if (m_session || m_scrollSession || m_recordSession || m_settingsOpen || QApplication::activeModalWidget()) // 已在截图中，或有模态弹窗打开
         return;
     CaptureSession* session = newSession(nullptr, copyAction);
     session->setIncludeCursor(m_settings.captureCursor);
@@ -310,7 +329,7 @@ void AppContext::startCapture(FinishAction copyAction)
 
 void AppContext::editPin(PinWindow* pin)
 {
-    if (m_session || m_scrollSession || m_settingsOpen || QApplication::activeModalWidget())
+    if (m_session || m_scrollSession || m_recordSession || m_settingsOpen || QApplication::activeModalWidget())
         return;
     const QImage image = pin->image();
     const QPoint pos = pin->imagePos();

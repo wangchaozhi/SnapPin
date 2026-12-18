@@ -23,6 +23,7 @@ UInt32 toKeyCode(Qt::Key key)
     if (key >= Qt::Key_0 && key <= Qt::Key_9)
         return digits[key - Qt::Key_0];
     switch (key) {
+    case Qt::Key_Escape: return kVK_Escape;
     case Qt::Key_Print: return kVK_F13; // Mac 键盘没有 PrintScreen，外接 PC 键盘上它通常映射为 F13
     case Qt::Key_Space: return kVK_Space;
     case Qt::Key_Delete: return kVK_ForwardDelete;
@@ -86,6 +87,20 @@ bool MacHotkeyManager::registerHotkey(const QString& actionId, const QKeySequenc
     m_ids.insert(id, actionId);
     m_refs.insert(id, ref);
     return true;
+}
+
+void MacHotkeyManager::unregisterHotkey(const QString& actionId)
+{
+    for (auto it = m_ids.begin(); it != m_ids.end();) {
+        if (it.value() == actionId) {
+            const quint32 id = it.key();
+            if (void* ref = m_refs.take(id))
+                UnregisterEventHotKey(EventHotKeyRef(ref));
+            it = m_ids.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void MacHotkeyManager::unregisterAll()
