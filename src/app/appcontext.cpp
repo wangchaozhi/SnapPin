@@ -175,17 +175,18 @@ void AppContext::setupTray()
 void AppContext::rebuildTrayMenu()
 {
     m_trayMenu->clear();
-    auto addActionItem = [this](QMenu* menu, const QString& actionId) {
+    auto addActionItem = [this](QMenu* menu, const QString& actionId) -> QAction* {
         QString text = m_actions.text(actionId);
         const QString keys = m_settings.hotkeys.value(actionId);
         if (!keys.isEmpty())
             text += QLatin1Char('\t') + QKeySequence(keys).toString(QKeySequence::NativeText);
-        menu->addAction(text, this, [this, actionId] { m_actions.trigger(actionId); });
+        return menu->addAction(text, this, [this, actionId] { m_actions.trigger(actionId); });
     };
 
     // 核心高频操作：仅保留 截图 / 录屏 / 贴图 3 项
-    for (const char* id : {"capture", "record_capture", "pin_clipboard"})
-        addActionItem(m_trayMenu.get(), QString::fromLatin1(id));
+    addActionItem(m_trayMenu.get(), QStringLiteral("capture"));
+    addActionItem(m_trayMenu.get(), QStringLiteral("record_capture"));
+    QAction* pinClipAct = addActionItem(m_trayMenu.get(), QStringLiteral("pin_clipboard"));
 
     m_trayMenu->addSeparator();
 
@@ -198,11 +199,20 @@ void AppContext::rebuildTrayMenu()
 
     // 贴图批量操作收进「贴图管理」子菜单
     QMenu* pinMenu = m_trayMenu->addMenu(tr("贴图管理"));
-    addActionItem(pinMenu, QStringLiteral("toggle_pins"));
-    addActionItem(pinMenu, QStringLiteral("restore_pin"));
-    addActionItem(pinMenu, QStringLiteral("close_pins"));
+    QAction* togglePinsAct = addActionItem(pinMenu, QStringLiteral("toggle_pins"));
+    QAction* restorePinAct = addActionItem(pinMenu, QStringLiteral("restore_pin"));
+    QAction* closePinsAct = addActionItem(pinMenu, QStringLiteral("close_pins"));
     if (m_settings.hotkeys.value(QStringLiteral("toggle_click_through")).isEmpty())
         addActionItem(pinMenu, QStringLiteral("toggle_click_through"));
+
+    // 每次展开托盘菜单时实时检测剪贴板与贴图状态，无可用内容时自动置灰（绑定到 pinClipAct，菜单重建时自动断开）
+    connect(m_trayMenu.get(), &QMenu::aboutToShow, pinClipAct, [this, pinClipAct, togglePinsAct, restorePinAct, closePinsAct] {
+        pinClipAct->setEnabled(PinManager::canPinClipboard());
+        const bool hasPins = m_pins->count() > 0;
+        togglePinsAct->setEnabled(hasPins);
+        closePinsAct->setEnabled(hasPins);
+        restorePinAct->setEnabled(m_pins->closedCount() > 0);
+    });
 
     m_trayMenu->addSeparator();
     if (autostartSupported()) {

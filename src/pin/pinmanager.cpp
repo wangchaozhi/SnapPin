@@ -6,6 +6,7 @@
 #include <QClipboard>
 #include <QCursor>
 #include <QGuiApplication>
+#include <QImageReader>
 #include <QMimeData>
 #include <QScreen>
 #include <QUrl>
@@ -93,6 +94,22 @@ PinWindow* PinManager::pin(const QImage& image, const QPoint& globalTopLeft)
     w->raise();
     w->activateWindow();
     return w;
+}
+
+bool PinManager::canPinClipboard()
+{
+    const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+    if (!mime)
+        return false;
+    if (mime->hasImage())
+        return true;
+    if (mime->hasUrls()) {
+        for (const QUrl& url : mime->urls()) {
+            if (url.isLocalFile() && !QImageReader::imageFormat(url.toLocalFile()).isEmpty())
+                return true;
+        }
+    }
+    return mime->hasText() && !mime->text().trimmed().isEmpty();
 }
 
 bool PinManager::pinClipboard()
