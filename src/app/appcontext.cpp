@@ -140,6 +140,11 @@ void AppContext::setupActions()
         }
         m_session->cancel();
     });
+    // 长截图会话期间的全局 Esc 退出（不抢目标窗口焦点，按 Esc 直接取消长截图）
+    m_actions.add(QStringLiteral("scroll_escape"), QString(), [this] {
+        if (m_scrollSession)
+            m_scrollSession->cancel();
+    });
 }
 
 void AppContext::setupTray()
@@ -456,11 +461,16 @@ void AppContext::startLongCapture(const QRect& globalRect)
     if (!screen->geometry().contains(globalRect) && m_tray)
         m_tray->showMessage(tr("长截图"), tr("选区跨越多块屏幕，已自动贴合当前主选区所在屏幕"), QSystemTrayIcon::Information, 2500);
     m_scrollSession = new ScrollCaptureSession(m_platform.capturer.get(), screen, globalRect, this);
+    m_platform.hotkeys->registerHotkey(QStringLiteral("scroll_escape"), QKeySequence(Qt::Key_Escape));
     connect(m_scrollSession, &ScrollCaptureSession::finished, this,
             [this](const QImage& image, const QRect& rect, FinishAction action) {
                 QTimer::singleShot(0, this, [this, image, rect, action] { handleCaptureResult(image, rect, action, nullptr); });
             });
-    connect(m_scrollSession, &ScrollCaptureSession::closed, m_scrollSession, &QObject::deleteLater);
+    connect(m_scrollSession, &ScrollCaptureSession::closed, this, [this, session = m_scrollSession] {
+        m_platform.hotkeys->unregisterHotkey(QStringLiteral("scroll_escape"));
+        if (session)
+            session->deleteLater();
+    });
     m_scrollSession->start();
 }
 
