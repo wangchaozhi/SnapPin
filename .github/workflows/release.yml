@@ -190,6 +190,7 @@ jobs:
         run: |
           v='${{ steps.ver.outputs.version }}'
           DESTDIR=AppDir cmake --install build
+          test -f AppDir/usr/share/snappin/ocr/det.onnx && test -f AppDir/usr/share/snappin/ocr/rec.onnx
           base=https://github.com/linuxdeploy
           wget -q $base/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q $base/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage

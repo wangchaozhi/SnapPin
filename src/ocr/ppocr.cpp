@@ -3,6 +3,8 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QStandardPaths>
 #include <QThread>
 
 #include <onnxruntime_cxx_api.h>
@@ -26,16 +28,57 @@ constexpr int kRecMaxWidth = 3200;
 constexpr int kRecBatch = 6;
 constexpr float kTextScore = 0.5f;    // 识别置信度低于它丢弃
 
-// 模型目录：macOS 在 .app/Contents/Resources/ocr，Windows 和本机构建在程序旁边的 ocr/，Linux 安装版在 share/snappin/ocr。
+// 模型目录：macOS 在 .app/Contents/Resources/ocr，Windows 和本机构建在程序旁边的 ocr/，Linux 安装版 / AppImage 在 share/snappin/ocr。
 // 读进内存再交给 ONNX Runtime，不用处理各平台的路径编码（Windows 要宽字符）
 QString findModelDir()
 {
-    const QDir appDir(QCoreApplication::applicationDirPath());
-    for (const char* rel : {"../Resources/ocr", "ocr", "../share/snappin/ocr"}) {
-        const QString dir = appDir.filePath(QString::fromLatin1(rel));
-        if (QFile::exists(dir + QStringLiteral("/det.onnx")) && QFile::exists(dir + QStringLiteral("/rec.onnx")))
+    auto hasModels = [](const QString& dir) {
+        return !dir.isEmpty() && QFile::exists(dir + QStringLiteral("/det.onnx"))
+            && QFile::exists(dir + QStringLiteral("/rec.onnx"));
+    };
+
+    const QString envDir = qEnvironmentVariable("SNAPPIN_OCR_DIR");
+    if (hasModels(envDir))
+        return QDir::cleanPath(envDir);
+
+    QStringList roots;
+    roots << QCoreApplication::applicationDirPath();
+    const QString canonicalDir = QFileInfo(QCoreApplication::applicationFilePath()).canonicalPath();
+    if (!canonicalDir.isEmpty() && !roots.contains(canonicalDir))
+        roots << canonicalDir;
+
+    for (const QString& root : std::as_const(roots)) {
+        const QDir base(root);
+        for (const char* rel : {"../Resources/ocr", "ocr", "../share/snappin/ocr", "share/snappin/ocr"}) {
+            const QString dir = base.filePath(QString::fromLatin1(rel));
+            if (hasModels(dir))
+                return QDir::cleanPath(dir);
+        }
+    }
+
+    // Linux AppImage 标准挂载目录
+    const QString appImageDir = qEnvironmentVariable("APPDIR");
+    if (!appImageDir.isEmpty()) {
+        const QDir base(appImageDir);
+        for (const char* rel : {"usr/share/snappin/ocr", "share/snappin/ocr", "usr/bin/ocr"}) {
+            const QString dir = base.filePath(QString::fromLatin1(rel));
+            if (hasModels(dir))
+                return QDir::cleanPath(dir);
+        }
+    }
+
+    // XDG / 系统数据目录兜底（覆盖 Linux 发行版安装或用户目录部署）
+    for (const QString& dataDir : QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation)) {
+        const QString dir = QDir(dataDir).filePath(QStringLiteral("snappin/ocr"));
+        if (hasModels(dir))
             return QDir::cleanPath(dir);
     }
+    for (const char* abs : {"/usr/share/snappin/ocr", "/usr/local/share/snappin/ocr"}) {
+        const QString dir = QString::fromLatin1(abs);
+        if (hasModels(dir))
+            return dir;
+    }
+
     return QString();
 }
 
