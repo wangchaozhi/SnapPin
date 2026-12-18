@@ -2,7 +2,7 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-[简体中文](README.md) | English
+[简体中文](README.md) | English | [日本語](README.ja.md)
 
 A cross-platform screenshot, screen pinning, and screen recording tool built with Qt 6, inspired by [Snipaste](https://www.snipaste.com/) (Windows / macOS / Linux).
 

@@ -1,4 +1,5 @@
 #include "app/appcontext.h"
+#include "app/appsettings.h"
 #include "app/i18n.h"
 
 #include <QApplication>
@@ -31,10 +32,10 @@ bool waitForServerGone(const QString& serverName)
 int main(int argc, char* argv[])
 {
     QApplication app(argc, argv);
-    installAppTranslator(app);
     QApplication::setApplicationName(QStringLiteral("SnapPin"));
     QApplication::setOrganizationName(QStringLiteral("SnapPin"));
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
+    installAppTranslator(app, AppSettings::load().language);
     QApplication::setQuitOnLastWindowClosed(false); // 托盘常驻
     QNetworkProxyFactory::setUseSystemConfiguration(true); // 跟随系统代理（v2rayN / Clash 等）
 

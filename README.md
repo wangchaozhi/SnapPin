@@ -2,7 +2,7 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-简体中文 | [English](README.en.md)
+简体中文 | [English](README.en.md) | [日本語](README.ja.md)
 
 用 Qt 6 复刻 [Snipaste](https://www.snipaste.com/) 的截图 + 贴图 + 录屏工具（Windows / macOS / Linux）。
 

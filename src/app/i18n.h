@@ -1,7 +1,9 @@
 #pragma once
 
+#include <QString>
+
 class QCoreApplication;
 
-// 根据系统语言（或环境变量 SNAPPIN_LANG=en / zh）安装内置英文翻译器。
-// 中文系统默认不安装，保持原生中文界面；非中文系统自动切换为英文界面。
-void installAppTranslator(QCoreApplication& app);
+// 根据用户语言设置（"auto" / "zh" / "en" / "ja"）或环境变量 SNAPPIN_LANG 热切换内置翻译器。
+// 支持运行中随时重复调用（自动卸载旧翻译器并安装新翻译器）。
+void installAppTranslator(QCoreApplication& app, const QString& languagePref = QStringLiteral("auto"));

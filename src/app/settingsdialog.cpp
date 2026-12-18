@@ -82,6 +82,13 @@ QWidget* SettingsDialog::createGeneralPage(const QString& historyDir)
     m_iconPalette->setCurrentIndex(qMax(0, m_iconPalette->findData(m_settings.iconPalette)));
     m_iconPalette->setToolTip(tr("托盘和窗口图标的配色；程序文件本身的图标固定为默认配色"));
     appearanceForm->addRow(tr("图标配色："), m_iconPalette);
+    m_language = new QComboBox(appearance);
+    m_language->addItem(tr("跟随系统"), QStringLiteral("auto"));
+    m_language->addItem(QStringLiteral("简体中文"), QStringLiteral("zh"));
+    m_language->addItem(QStringLiteral("English"), QStringLiteral("en"));
+    m_language->addItem(QStringLiteral("日本語"), QStringLiteral("ja"));
+    m_language->setCurrentIndex(qMax(0, m_language->findData(m_settings.language)));
+    appearanceForm->addRow(tr("语言："), m_language);
     layout->addWidget(appearance);
 
     auto* capture = new QGroupBox(tr("截图"), page);
@@ -95,7 +102,7 @@ QWidget* SettingsDialog::createGeneralPage(const QString& historyDir)
 #else
     m_backend->hide(); // 其他平台只有一种截屏方式
 #endif
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     m_cursor = new QCheckBox(tr("截图时包含鼠标指针"), capture);
 #else
     m_cursor = new QCheckBox(tr("截图时包含鼠标指针（当前平台暂不支持）"), capture);
@@ -404,6 +411,7 @@ AppSettings SettingsDialog::settings() const
     s.autoUpdate = m_autoUpdate->isChecked();
     s.captureCursor = m_cursor->isChecked();
     s.iconPalette = m_iconPalette->currentData().toString();
+    s.language = m_language->currentData().toString();
     s.fileNamePattern = m_pattern->text().trimmed().isEmpty() ? AppSettings().fileNamePattern : m_pattern->text().trimmed();
     s.saveFormat = m_format->currentData().toString();
     s.jpgQuality = m_quality->value();

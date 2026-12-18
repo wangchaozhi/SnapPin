@@ -41,6 +41,7 @@ private:
     QSpinBox* m_historyMax = nullptr;
     QCheckBox* m_cursor = nullptr;
     QComboBox* m_iconPalette = nullptr;
+    QComboBox* m_language = nullptr;
     QLineEdit* m_pattern = nullptr;
     QComboBox* m_format = nullptr;
     QSpinBox* m_quality = nullptr;

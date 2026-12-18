@@ -1,6 +1,7 @@
 #include "appcontext.h"
 
 #include "appicon.h"
+#include "i18n.h"
 #include "capture/capturesession.h"
 #include "capture/scrollcapture.h"
 #include "record/recordcapture.h"
@@ -222,6 +223,8 @@ void AppContext::rebuildTrayMenu()
 
 void AppContext::applySettings()
 {
+    installAppTranslator(*qApp, m_settings.language);
+    setupActions();
     m_platform.capturer->setBackend(m_settings.captureBackend);
     m_history->setEnabled(m_settings.historyEnabled);
     m_history->setMaxCount(m_settings.historyMax);
