@@ -58,7 +58,7 @@ EditorToolbar::EditorToolbar(QUndoStack* undo, QWidget* parent)
         {ToolType::Number, ToolIcon::Number, "序号（拖动可拉出指示尾巴）"},
     };
     for (const auto& t : tools) {
-        QToolButton* b = addButton(toolIcon(t.icon), QString::fromUtf8(t.tip));
+        QToolButton* b = addButton(toolIcon(t.icon), tr(t.tip));
         b->setCheckable(true);
         const ToolType type = t.type;
         connect(b, &QToolButton::clicked, this, [this, type] { emit toolClicked(type); });
