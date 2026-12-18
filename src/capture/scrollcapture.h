@@ -18,7 +18,6 @@
 class IRegionStream;
 class IScreenCapturer;
 class QLabel;
-class QPushButton;
 class QScreen;
 class QWidget;
 
@@ -46,7 +45,6 @@ private:
     void stopStream();
     void stopWorker(bool drain);
     void onWorkerUpdate(ScrollStitcher::Result r, int totalHeight, int stitchedFrames, const QImage& preview);
-    void togglePause();
     void updateStatus(const QString& text, bool warning);
     void debugLog(const QString& line, const QImage* frame = nullptr);
     void finish(FinishAction action);
@@ -68,13 +66,10 @@ private:
     QLabel* m_preview = nullptr;
     QLabel* m_sizeBadge = nullptr;
     QLabel* m_status = nullptr;
-    QPushButton* m_pauseBtn = nullptr;
 
-    bool m_paused = false;
     bool m_closed = false;
     bool m_full = false;
     int m_consecutiveNoMatch = 0;
-    std::atomic<bool> m_pausedAtomic{false};
     std::atomic<bool> m_fullAtomic{false};
     std::unique_ptr<IRegionStream> m_regionStream;
     int m_previewTargetW = 164;

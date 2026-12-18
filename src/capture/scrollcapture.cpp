@@ -335,12 +335,6 @@ QWidget* ScrollCaptureSession::createPanel()
     m_status->setWordWrap(true);
     m_status->hide();
 
-    m_pauseBtn = new QPushButton(tr("暂停"), card);
-    m_pauseBtn->setObjectName(QStringLiteral("ScrollSecBtn"));
-    m_pauseBtn->setCursor(Qt::PointingHandCursor);
-    m_pauseBtn->setFocusPolicy(Qt::NoFocus);
-    connect(m_pauseBtn, &QPushButton::clicked, this, &ScrollCaptureSession::togglePause);
-
     auto* copy = new QPushButton(tr("复制完成"), card);
     copy->setObjectName(QStringLiteral("ScrollPrimaryBtn"));
     copy->setToolTip(tr("完成并复制到剪贴板"));
@@ -359,7 +353,6 @@ QWidget* ScrollCaptureSession::createPanel()
 
     auto* secRow = new QHBoxLayout;
     secRow->setSpacing(6);
-    secRow->addWidget(m_pauseBtn);
     secRow->addWidget(pin);
     secRow->addWidget(save);
 
@@ -377,7 +370,7 @@ QWidget* ScrollCaptureSession::createPanel()
 
 void ScrollCaptureSession::tick()
 {
-    if (m_closed || m_paused || m_full || !m_screen)
+    if (m_closed || m_full || !m_screen)
         return;
 
     const QPixmap shot = m_capturer->grab(m_screen);
@@ -391,8 +384,7 @@ void ScrollCaptureSession::tick()
 
 void ScrollCaptureSession::enqueueFrame(QImage&& frame)
 {
-    if (frame.isNull() || m_pausedAtomic.load(std::memory_order_relaxed)
-        || m_fullAtomic.load(std::memory_order_relaxed))
+    if (frame.isNull() || m_fullAtomic.load(std::memory_order_relaxed))
         return;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -511,7 +503,7 @@ void ScrollCaptureSession::onWorkerUpdate(ScrollStitcher::Result r, int totalHei
     if (r == ScrollStitcher::Result::NoMatch) {
         ++m_consecutiveNoMatch;
         if (m_consecutiveNoMatch >= kNoMatchWarnThreshold) {
-            if (frameWidget && !m_paused)
+            if (frameWidget)
                 frameWidget->setState(RegionFrame::State::Warning);
             updateStatus(tr("滚动过快，请慢一点或往回滚"), true);
         }
@@ -525,34 +517,13 @@ void ScrollCaptureSession::onWorkerUpdate(ScrollStitcher::Result r, int totalHei
         updateStatus(tr("已达到最大高度"), true);
     } else {
         m_consecutiveNoMatch = 0;
-        if (frameWidget && !m_paused)
+        if (frameWidget)
             frameWidget->setState(RegionFrame::State::Recording);
-        if (m_paused)
-            updateStatus(tr("已暂停录制"), false);
-        else if (stitchedFrames > 1)
+        if (stitchedFrames > 1)
             updateStatus(tr("正在录制拼接 · 已拼接 %1 帧").arg(stitchedFrames), false);
         else
             updateStatus(QString(), false);
     }
-}
-
-void ScrollCaptureSession::togglePause()
-{
-    if (m_closed || m_full)
-        return;
-    m_paused = !m_paused;
-    m_pausedAtomic.store(m_paused, std::memory_order_relaxed);
-    m_consecutiveNoMatch = 0;
-    if (m_pauseBtn)
-        m_pauseBtn->setText(m_paused ? tr("继续") : tr("暂停"));
-    if (m_dot) {
-        m_dot->setProperty("paused", m_paused);
-        m_dot->style()->unpolish(m_dot);
-        m_dot->style()->polish(m_dot);
-    }
-    if (auto* frameWidget = static_cast<RegionFrame*>(m_frame))
-        frameWidget->setState(m_paused ? RegionFrame::State::Paused : RegionFrame::State::Recording);
-    updateStatus(m_paused ? tr("已暂停录制") : QString(), false);
 }
 
 void ScrollCaptureSession::updateStatus(const QString& text, bool warning)
