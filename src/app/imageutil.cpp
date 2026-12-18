@@ -5,8 +5,10 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFontMetrics>
+#include <QLinearGradient>
 #include <QMessageBox>
 #include <QPainter>
+#include <QPainterPath>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -134,4 +136,58 @@ QImage renderTextImage(const QString& text, qreal dpr)
     p.setPen(QColor(30, 30, 30));
     p.drawText(QRect(QPoint(kPadding, kPadding), bounds.size()), Qt::TextWordWrap | Qt::TextExpandTabs, clipped);
     return img;
+}
+
+QImage beautifyScreenshot(const QImage& image)
+{
+    if (image.isNull())
+        return image;
+
+    const qreal dpr = qMax(1.0, image.devicePixelRatio());
+    const QSizeF logicalSize = QSizeF(image.size()) / dpr;
+    const qreal pad = qBound(24.0, qMin(logicalSize.width(), logicalSize.height()) * 0.075, 56.0);
+    const qreal radius = 12.0;
+
+    const QSizeF outLogical(logicalSize.width() + pad * 2.0, logicalSize.height() + pad * 2.0);
+    QImage out((outLogical * dpr).toSize(), QImage::Format_ARGB32_Premultiplied);
+    out.setDevicePixelRatio(dpr);
+
+    QPainter p(&out);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+
+    // 清新柔和极光渐变底纹
+    QLinearGradient bg(0, 0, outLogical.width(), outLogical.height());
+    bg.setColorAt(0.0, QColor(224, 236, 255));
+    bg.setColorAt(0.5, QColor(238, 230, 255));
+    bg.setColorAt(1.0, QColor(218, 245, 242));
+    p.fillRect(QRectF(QPointF(0, 0), outLogical), bg);
+
+    const QRectF card(pad, pad, logicalSize.width(), logicalSize.height());
+
+    // 多层柔和投影
+    constexpr int kShadowSteps = 14;
+    p.setBrush(Qt::NoBrush);
+    for (int i = kShadowSteps; i > 0; --i) {
+        const qreal t = 1.0 - qreal(i) / kShadowSteps;
+        QColor sc(15, 23, 42);
+        sc.setAlphaF(0.18 * t * t);
+        p.setPen(QPen(sc, 1.5));
+        p.drawRoundedRect(card.adjusted(-i * 0.7, -i * 0.4 + 3.0, i * 0.7, i * 0.9 + 3.0),
+                          radius + i * 0.45, radius + i * 0.45);
+    }
+
+    // 圆角裁切绘制原图
+    p.save();
+    QPainterPath clip;
+    clip.addRoundedRect(card, radius, radius);
+    p.setClipPath(clip);
+    p.drawImage(card, image);
+    p.restore();
+
+    // 1px 半透明高光描边，提升卡片层次感
+    p.setPen(QPen(QColor(255, 255, 255, 160), 1.0));
+    p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(card.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
+    return out;
 }

@@ -23,6 +23,7 @@ struct Style {
 struct RenderContext {
     const QPixmap* source = nullptr; // 原始截图（马赛克取样用），已设置 devicePixelRatio
     QPoint origin;                   // source 左上角所在的局部逻辑坐标（跨屏选区时是拼起来的多屏截图）
+    QRectF clipRect;                 // 当前选区矩形（聚光灯聚焦工具压暗外围用）
 };
 
 // 标注图形：坐标为截图所在屏幕的局部逻辑坐标
@@ -91,7 +92,16 @@ public:
 private:
     mutable QRect m_cacheRect; // 预览拖拽时避免每帧重新取样
     mutable int m_cacheBlock = 0;
+    mutable bool m_cacheBlur = false;
     mutable QImage m_cache;
+};
+
+// 聚光灯（聚焦高亮）：压暗选区其余区域，仅高亮框选的重点部分
+class SpotlightShape : public DragShape {
+public:
+    using DragShape::DragShape;
+    void paint(QPainter& p, const RenderContext& ctx) const override;
+    bool hitTest(const QPointF& pos, qreal tolerance) const override;
 };
 
 class PenShape : public Shape {

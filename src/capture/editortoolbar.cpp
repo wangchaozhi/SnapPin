@@ -51,7 +51,8 @@ EditorToolbar::EditorToolbar(QUndoStack* undo, QWidget* parent)
         {ToolType::Arrow, ToolIcon::Arrow, "箭头（Shift：45° 吸附）"},
         {ToolType::Pen, ToolIcon::Pen, "画笔"},
         {ToolType::Marker, ToolIcon::Marker, "荧光笔"},
-        {ToolType::Mosaic, ToolIcon::Mosaic, "马赛克"},
+        {ToolType::Mosaic, ToolIcon::Mosaic, "马赛克（勾选填充可切换高斯模糊）"},
+        {ToolType::Spotlight, ToolIcon::Spotlight, "聚光灯：压暗周围，高亮突出重点区域"},
         {ToolType::Eraser, ToolIcon::Eraser, "橡皮擦：擦掉标注，露出原图"},
         {ToolType::Text, ToolIcon::Text, "文字"},
         {ToolType::Number, ToolIcon::Number, "序号（拖动可拉出指示尾巴）"},
@@ -90,7 +91,7 @@ EditorToolbar::EditorToolbar(QUndoStack* undo, QWidget* parent)
         applyColor(QColorDialog::getColor(m_style.color, window(), tr("选择颜色")));
     });
 
-    m_fillButton = addButton(toolIcon(ToolIcon::Fill), tr("填充：矩形、椭圆画成实心，文字加底色"));
+    m_fillButton = addButton(toolIcon(ToolIcon::Fill), tr("填充：实心图形 / 文字底色 / 马赛克高斯模糊"));
     m_fillButton->setCheckable(true);
     connect(m_fillButton, &QToolButton::toggled, this, [this](bool on) {
         if (m_style.fill == on)
@@ -98,6 +99,10 @@ EditorToolbar::EditorToolbar(QUndoStack* undo, QWidget* parent)
         m_style.fill = on;
         emit styleChanged(m_style);
     });
+
+    m_beautifyButton = addButton(toolIcon(ToolIcon::Beautify), tr("美化：导出时自动添加圆角、阴影与渐变背景 (Ctrl+B)"));
+    m_beautifyButton->setCheckable(true);
+    connect(m_beautifyButton, &QToolButton::toggled, this, &EditorToolbar::beautifyToggled);
 
     layout->addWidget(separator(this));
 
@@ -194,6 +199,14 @@ void EditorToolbar::setStyle(const Style& style)
 {
     m_style = style;
     updateStyleButtons();
+}
+
+void EditorToolbar::setBeautify(bool on)
+{
+    if (!m_beautifyButton)
+        return;
+    const QSignalBlocker block(m_beautifyButton);
+    m_beautifyButton->setChecked(on);
 }
 
 void EditorToolbar::hideEvent(QHideEvent* e)

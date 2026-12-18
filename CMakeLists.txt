@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 # 发布构建由 CI 根据 tag（v1.2.3）传入版本号
-set(SNAPPIN_VERSION "0.2.51" CACHE STRING "Application version")
+set(SNAPPIN_VERSION "0.2.52" CACHE STRING "Application version")
 # 自动更新从这个仓库的 GitHub Releases 获取新版本
 set(SNAPPIN_GITHUB_REPO "wangchaozhi/SnapPin" CACHE STRING "owner/repo for update checks")
 # 版本号错了自动更新会反复提示，宁可构建失败
@@ -37,6 +37,7 @@ set(CORE_SOURCES
     src/app/appcontext.h src/app/appcontext.cpp
     src/app/appicon.h src/app/appicon.cpp
     src/app/actionregistry.h src/app/actionregistry.cpp
+    src/app/i18n.h src/app/i18n.cpp
     src/app/imageutil.h src/app/imageutil.cpp
     src/app/appsettings.h src/app/appsettings.cpp
     src/app/settingsdialog.h src/app/settingsdialog.cpp

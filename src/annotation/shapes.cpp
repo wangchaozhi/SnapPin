@@ -203,15 +203,58 @@ void MosaicShape::paint(QPainter& p, const RenderContext& ctx) const
         return;
 
     const int block = qMax(4, int(style.width * 3 * dpr));
-    if (src != m_cacheRect || block != m_cacheBlock) { // 粗细（块大小）改变时也要重新取样
+    const bool blur = style.fill; // 填充开关开启时使用平滑高斯近似模糊，关闭时使用像素块马赛克
+    if (src != m_cacheRect || block != m_cacheBlock || blur != m_cacheBlur) {
         m_cacheBlock = block;
+        m_cacheBlur = blur;
         const QImage img = ctx.source->copy(src).toImage();
-        const QImage small = img.scaled(qMax(1, src.width() / block), qMax(1, src.height() / block),
+        if (blur) {
+            const int div = qMax(2, block / 2);
+            const QImage s1 = img.scaled(qMax(1, src.width() / div), qMax(1, src.height() / div),
+                                         Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            const QImage s2 = s1.scaled(qMax(1, s1.width() / 2), qMax(1, s1.height() / 2),
                                         Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-        m_cache = small.scaled(src.size(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
+            const QImage up1 = s2.scaled(s1.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            m_cache = up1.scaled(src.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        } else {
+            const QImage small = img.scaled(qMax(1, src.width() / block), qMax(1, src.height() / block),
+                                            Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            m_cache = small.scaled(src.size(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
+        }
         m_cacheRect = src;
     }
     p.drawImage(QRectF(src.x() / dpr + o.x(), src.y() / dpr + o.y(), src.width() / dpr, src.height() / dpr), m_cache);
+}
+
+void SpotlightShape::paint(QPainter& p, const RenderContext& ctx) const
+{
+    const QRectF hole = rect();
+    if (hole.width() < 2 || hole.height() < 2)
+        return;
+    const QRectF outer = ctx.clipRect.isEmpty() ? hole.adjusted(-2000, -2000, 2000, 2000) : ctx.clipRect;
+
+    QPainterPath path;
+    path.setFillRule(Qt::OddEvenFill);
+    path.addRect(outer);
+    path.addRoundedRect(hole, 6, 6);
+
+    p.save();
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 145));
+    p.drawPath(path);
+
+    // 高亮框边缘描一圈柔和亮边
+    QColor edge = style.color;
+    edge.setAlpha(220);
+    p.setPen(QPen(edge, qMax(1.5, style.width * 0.45), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(hole, 6, 6);
+    p.restore();
+}
+
+bool SpotlightShape::hitTest(const QPointF& pos, qreal tolerance) const
+{
+    return rect().adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(pos);
 }
 
 void PenShape::paint(QPainter& p, const RenderContext&) const
