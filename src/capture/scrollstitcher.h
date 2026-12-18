@@ -65,7 +65,8 @@ private:
                                int& top, int& bottom);
     // 在 bodyImg[bodyTop .. bodyTop+bodyH) 中查找滚动区域 region 的位置 pos
     bool locate(const QImage& frame, int frameTop, const Rows& region, const QImage& bodyImg, int bodyTop,
-                const Rows& bodyRows, int x0, int x1, int from, int to, int& pos, double* outScore = nullptr) const;
+                const Rows& bodyRows, int x0, int x1, int from, int to, int& pos, double* outScore = nullptr,
+                bool relaxed = false) const;
     // 在 m_body 的 predPos 附近做窄窗口精验，消除连续桥接帧的累积漂移
     bool snapToBody(const QImage& frame, const Rows& region, int predPos, int& snappedPos) const;
     Result commitInitial(const QImage& frame);

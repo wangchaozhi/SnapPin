@@ -8,7 +8,13 @@
 
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <CoreMedia/CoreMedia.h>
+#import <CoreVideo/CoreVideo.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+
+#include <algorithm>
+#include <cstring>
+#include <mutex>
 
 namespace {
 
@@ -146,6 +152,211 @@ QPixmap MacScreenCapturer::grab(QScreen* screen)
     QPixmap pixmap = QPixmap::fromImage(std::move(image));
     pixmap.setDevicePixelRatio(dpr);
     return pixmap;
+}
+
+@interface SnapPinRegionStreamOutput : NSObject <SCStreamOutput>
+@property (nonatomic, assign) std::mutex* mutex;
+@property (nonatomic, assign) std::function<void(QImage)>* callback;
+@property (nonatomic, assign) bool* active;
+@end
+
+@implementation SnapPinRegionStreamOutput
+
+- (void)stream:(SCStream*)stream
+    didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
+                   ofType:(SCStreamOutputType)type
+{
+    Q_UNUSED(stream)
+    if (type != SCStreamOutputTypeScreen || !CMSampleBufferIsValid(sampleBuffer))
+        return;
+
+    CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, false);
+    if (attachments && CFArrayGetCount(attachments) > 0) {
+        CFDictionaryRef dict = static_cast<CFDictionaryRef>(CFArrayGetValueAtIndex(attachments, 0));
+        if (dict) {
+            CFTypeRef statusRef = CFDictionaryGetValue(dict, (__bridge const void*)SCStreamFrameInfoStatus);
+            if (statusRef && CFGetTypeID(statusRef) == CFNumberGetTypeID()) {
+                NSInteger status = 0;
+                CFNumberGetValue(static_cast<CFNumberRef>(statusRef), kCFNumberNSIntegerType, &status);
+                if (status != SCFrameStatusComplete)
+                    return;
+            }
+        }
+    }
+
+    CVImageBufferRef pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer);
+    if (!pixelBuffer)
+        return;
+
+    if (CVPixelBufferLockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
+        return;
+
+    const size_t w = CVPixelBufferGetWidth(pixelBuffer);
+    const size_t h = CVPixelBufferGetHeight(pixelBuffer);
+    const size_t srcStride = CVPixelBufferGetBytesPerRow(pixelBuffer);
+    const auto* srcBase = static_cast<const uint8_t*>(CVPixelBufferGetBaseAddress(pixelBuffer));
+
+    QImage img;
+    if (srcBase && w > 0 && h > 0) {
+        img = QImage(int(w), int(h), QImage::Format_RGB32);
+        if (!img.isNull()) {
+            const size_t copyBytes = std::min(srcStride, size_t(img.bytesPerLine()));
+            for (size_t y = 0; y < h; ++y)
+                std::memcpy(img.scanLine(int(y)), srcBase + y * srcStride, copyBytes);
+        }
+    }
+    CVPixelBufferUnlockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly);
+
+    if (img.isNull())
+        return;
+
+    std::function<void(QImage)> cb;
+    {
+        std::lock_guard<std::mutex> lock(*_mutex);
+        if (!*_active || !*_callback)
+            return;
+        cb = *_callback;
+    }
+    cb(std::move(img));
+}
+
+@end
+
+namespace {
+
+class MacRegionStream : public IRegionStream {
+public:
+    MacRegionStream(CGDirectDisplayID displayId, const QRect& localRect, qreal dpr, int fps)
+        : m_displayId(displayId)
+        , m_localRect(localRect)
+        , m_dpr(dpr)
+        , m_fps(std::max(1, fps))
+    {
+    }
+
+    ~MacRegionStream() override { stop(); }
+
+    bool start(std::function<void(QImage)> onFrame) override
+    {
+        if (!CGPreflightScreenCaptureAccess() || m_localRect.isEmpty())
+            return false;
+
+        __block SCShareableContent* content = nil;
+        dispatch_semaphore_t contentDone = dispatch_semaphore_create(0);
+        [SCShareableContent getShareableContentExcludingDesktopWindows:NO
+                                                   onScreenWindowsOnly:YES
+                                                     completionHandler:^(SCShareableContent* c, NSError*) {
+                                                         content = c;
+                                                         dispatch_semaphore_signal(contentDone);
+                                                     }];
+        if (dispatch_semaphore_wait(contentDone, dispatch_time(DISPATCH_TIME_NOW, kTimeoutNs)) != 0 || !content)
+            return false;
+
+        SCDisplay* display = nil;
+        for (SCDisplay* disp in content.displays) {
+            if (disp.displayID == m_displayId) {
+                display = disp;
+                break;
+            }
+        }
+        if (!display)
+            return false;
+
+        const QSet<quint32> excludedIds = macExcludedCaptureWindowIds();
+        NSMutableArray<SCWindow*>* excluded = [NSMutableArray array];
+        if (!excludedIds.isEmpty()) {
+            for (SCWindow* w in content.windows) {
+                if (excludedIds.contains(quint32(w.windowID)))
+                    [excluded addObject:w];
+            }
+        }
+
+        SCContentFilter* filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:excluded];
+        SCStreamConfiguration* config = [[SCStreamConfiguration alloc] init];
+        config.sourceRect = CGRectMake(m_localRect.x(), m_localRect.y(), m_localRect.width(), m_localRect.height());
+        config.width = size_t(std::max(2, qRound(m_localRect.width() * m_dpr)));
+        config.height = size_t(std::max(2, qRound(m_localRect.height() * m_dpr)));
+        config.minimumFrameInterval = CMTimeMake(1, m_fps);
+        config.queueDepth = 4;
+        config.pixelFormat = kCVPixelFormatType_32BGRA;
+        config.showsCursor = NO;
+        config.scalesToFit = NO;
+        config.captureResolution = SCCaptureResolutionBest;
+        config.colorSpaceName = kCGColorSpaceSRGB;
+
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_callback = std::move(onFrame);
+            m_active = true;
+        }
+
+        m_output = [[SnapPinRegionStreamOutput alloc] init];
+        m_output.mutex = &m_mutex;
+        m_output.callback = &m_callback;
+        m_output.active = &m_active;
+
+        m_queue = dispatch_queue_create("com.snappin.scrollstream", DISPATCH_QUEUE_SERIAL);
+        m_stream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:nil];
+
+        NSError* addErr = nil;
+        if (![m_stream addStreamOutput:m_output type:SCStreamOutputTypeScreen sampleHandlerQueue:m_queue error:&addErr]
+            || addErr) {
+            stop();
+            return false;
+        }
+
+        __block BOOL startedOk = NO;
+        dispatch_semaphore_t startDone = dispatch_semaphore_create(0);
+        [m_stream startCaptureWithCompletionHandler:^(NSError* err) {
+            startedOk = (err == nil);
+            dispatch_semaphore_signal(startDone);
+        }];
+        if (dispatch_semaphore_wait(startDone, dispatch_time(DISPATCH_TIME_NOW, kTimeoutNs)) != 0 || !startedOk) {
+            stop();
+            return false;
+        }
+        return true;
+    }
+
+    void stop() override
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_active = false;
+            m_callback = nullptr;
+        }
+        if (m_stream) {
+            dispatch_semaphore_t stopDone = dispatch_semaphore_create(0);
+            [m_stream stopCaptureWithCompletionHandler:^(NSError*) {
+                dispatch_semaphore_signal(stopDone);
+            }];
+            dispatch_semaphore_wait(stopDone, dispatch_time(DISPATCH_TIME_NOW, int64_t(NSEC_PER_SEC)));
+            m_stream = nil;
+        }
+        m_output = nil;
+        m_queue = nil;
+    }
+
+private:
+    CGDirectDisplayID m_displayId;
+    QRect m_localRect;
+    qreal m_dpr;
+    int m_fps;
+    std::mutex m_mutex;
+    std::function<void(QImage)> m_callback;
+    bool m_active = false;
+    SCStream* m_stream = nil;
+    SnapPinRegionStreamOutput* m_output = nil;
+    dispatch_queue_t m_queue = nil;
+};
+
+} // namespace
+
+std::unique_ptr<IRegionStream> MacScreenCapturer::createRegionStream(QScreen* screen, const QRect& localRect, int fps)
+{
+    if (!screen || localRect.isEmpty() || !CGPreflightScreenCaptureAccess())
+        return nullptr;
+    return std::make_unique<MacRegionStream>(displayIdFor(screen), localRect, screen->devicePixelRatio(), fps);
 }
 
 void MacScreenCapturer::paintCursor(QPixmap& shot, QScreen* screen)
