@@ -18,6 +18,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
+#include <QFocusEvent>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLineEdit>
@@ -37,6 +38,59 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+
+namespace {
+
+// 增强版快捷键输入框：Qt 默认的 QKeySequenceEdit 将内部 QLineEdit 设为只读导致不显示闪烁光标，
+// 在 macOS/Windows 上点击后难以察觉是否进入录入状态。此处恢复原生闪烁光标与焦点提示，并屏蔽输入法/粘贴干扰。
+class HotkeyEdit final : public QKeySequenceEdit {
+public:
+    HotkeyEdit(const QKeySequence& seq, QWidget* parent)
+        : QKeySequenceEdit(seq, parent)
+    {
+        setMaximumSequenceLength(1);
+        setClearButtonEnabled(true);
+        m_line = findChild<QLineEdit*>();
+        if (m_line) {
+            m_line->setReadOnly(false);
+            m_line->setAttribute(Qt::WA_InputMethodEnabled, false);
+            m_line->setContextMenuPolicy(Qt::NoContextMenu);
+            m_line->installEventFilter(this);
+            m_line->setStyleSheet(QStringLiteral(
+                "QLineEdit:focus{border:1.5px solid #007aff;border-radius:4px;padding:1px 3px;}"));
+        }
+    }
+
+protected:
+    bool eventFilter(QObject* obj, QEvent* e) override
+    {
+        if (obj == m_line) {
+            if (e->type() == QEvent::FocusIn) {
+                m_line->setPlaceholderText(SettingsDialog::tr("请按下快捷键…"));
+                QTimer::singleShot(0, m_line, [line = m_line] {
+                    if (line)
+                        line->setCursorPosition(line->text().size());
+                });
+            } else if (e->type() == QEvent::FocusOut) {
+                m_line->setPlaceholderText(QString());
+            } else if (e->type() == QEvent::KeyPress) {
+                keyPressEvent(static_cast<QKeyEvent*>(e));
+                return true;
+            } else if (e->type() == QEvent::KeyRelease) {
+                keyReleaseEvent(static_cast<QKeyEvent*>(e));
+                return true;
+            } else if (e->type() == QEvent::InputMethod) {
+                return true;
+            }
+        }
+        return QKeySequenceEdit::eventFilter(obj, e);
+    }
+
+private:
+    QLineEdit* m_line = nullptr;
+};
+
+} // namespace
 
 SettingsDialog::SettingsDialog(const AppSettings& settings, const ActionRegistry& actions, const QString& historyDir,
                                QWidget* parent)
@@ -228,9 +282,7 @@ QWidget* SettingsDialog::createHotkeyPage(const ActionRegistry& actions)
     auto* page = new QWidget(this);
     auto* form = new QFormLayout(page);
     for (const auto& d : AppSettings::hotkeyDefaults()) {
-        auto* edit = new QKeySequenceEdit(QKeySequence(m_settings.hotkeys.value(d.action)), page);
-        edit->setMaximumSequenceLength(1);
-        edit->setClearButtonEnabled(true);
+        auto* edit = new HotkeyEdit(QKeySequence(m_settings.hotkeys.value(d.action)), page);
         m_hotkeyEdits.insert(d.action, edit);
         form->addRow(actions.text(d.action) + QStringLiteral("："), edit);
     }
