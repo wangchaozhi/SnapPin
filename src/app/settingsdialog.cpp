@@ -96,7 +96,7 @@ QWidget* SettingsDialog::createGeneralPage(const QString& historyDir)
     startupLayout->addWidget(m_autostart);
     m_autoUpdate = new QCheckBox(tr("自动检查更新（当前版本 %1）").arg(QStringLiteral(APP_VERSION)), startup);
     m_autoUpdate->setChecked(m_settings.autoUpdate);
-    auto* checkNow = new QPushButton(tr("立即检查更新"), startup);
+    auto* checkNow = new QPushButton(tr("检查更新"), startup);
     connect(checkNow, &QPushButton::clicked, this, &SettingsDialog::checkUpdateRequested);
     auto* updateRow = new QHBoxLayout;
     updateRow->addWidget(m_autoUpdate);
