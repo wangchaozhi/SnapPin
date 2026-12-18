@@ -325,6 +325,8 @@ std::unique_ptr<ITool> createTool(ToolType type)
         return std::make_unique<DragTool>([](const Style& s) { return std::make_unique<ArrowShape>(s); }, Constraint::Line);
     case ToolType::Mosaic:
         return std::make_unique<DragTool>([](const Style& s) { return std::make_unique<MosaicShape>(s); }, Constraint::Box);
+    case ToolType::Spotlight:
+        return std::make_unique<DragTool>([](const Style& s) { return std::make_unique<SpotlightShape>(s); }, Constraint::Box);
     case ToolType::Number:
         return std::make_unique<NumberTool>();
     case ToolType::Eraser:

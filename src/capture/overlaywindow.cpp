@@ -1,5 +1,6 @@
 #include "overlaywindow.h"
 
+#include "app/imageutil.h"
 #include "editortoolbar.h"
 #include "imageregions.h"
 #include "overlaystates.h"
@@ -141,6 +142,10 @@ OverlayWindow::OverlayWindow(QScreen* screen, const QPixmap& shot, QList<Detecte
     m_widthHintTimer.setSingleShot(true);
     m_widthHintTimer.setInterval(kWidthHintMs);
     connect(&m_widthHintTimer, &QTimer::timeout, this, qOverload<>(&QWidget::update));
+    connect(m_toolbar, &EditorToolbar::beautifyToggled, this, [this](bool on) {
+        m_beautify = on;
+        update();
+    });
     connect(m_toolbar, &EditorToolbar::pinRequested, this, [this] { finish(FinishAction::Pin); });
     connect(m_toolbar, &EditorToolbar::saveRequested, this, [this] { finish(FinishAction::Save); });
     connect(m_toolbar, &EditorToolbar::longCaptureRequested, this, [this] { finish(FinishAction::LongCapture); });
@@ -295,6 +300,7 @@ void OverlayWindow::setHover(const QRect& r)
 void OverlayWindow::setSelection(const QRect& r)
 {
     m_selection = r;
+    m_renderCtx.clipRect = r;
     // 只有选区真正跨出本屏时才按需拼接多屏大图，避免单屏截图白白分配上百 MB
     if (m_peers.size() > 1 && m_composite.isNull() && !r.isEmpty() && !rect().contains(r)) {
         QRect all;
@@ -426,7 +432,13 @@ void OverlayWindow::finish(FinishAction action)
         m_tool->finish(m_toolCtx);
     const QRect global(m_screen->geometry().topLeft() + m_selection.topLeft(), m_selection.size());
     pushRegionHistory(global);
-    emit finished(renderResult(), global, action);
+    QImage out = renderResult();
+    if (m_beautify
+        && (action == FinishAction::Copy || action == FinishAction::Save || action == FinishAction::QuickSave
+            || action == FinishAction::Pin)) {
+        out = beautifyScreenshot(out);
+    }
+    emit finished(out, global, action);
 }
 
 void OverlayWindow::cancel()
@@ -921,6 +933,13 @@ void OverlayWindow::keyPressEvent(QKeyEvent* e)
         }
         if (ctrl && e->key() == Qt::Key_G) {
             finish(FinishAction::Record);
+            return;
+        }
+        if (ctrl && e->key() == Qt::Key_B) {
+            m_beautify = !m_beautify;
+            if (m_toolbar)
+                m_toolbar->setBeautify(m_beautify);
+            update();
             return;
         }
     } else if (e->key() == Qt::Key_C && !ctrl) {

@@ -264,6 +264,29 @@ Drawer drawerFor(ToolIcon id)
             p.restore();
         };
 
+    case ToolIcon::Spotlight:
+        return [](QPainter& p, const Ink& ink) {
+            // 外暗框 + 中间高亮聚焦框
+            p.drawRoundedRect(QRectF(3.0, 3.5, 14.0, 13.0), 2.0, 2.0);
+            body(p, ink, [&] { p.drawRoundedRect(QRectF(6.2, 6.5, 7.6, 7.0), 1.4, 1.4); });
+        };
+
+    case ToolIcon::Beautify:
+        return [](QPainter& p, const Ink& ink) {
+            // 四角星 + 右上小星，表示一键圆角阴影美化
+            body(p, ink, [&] {
+                QPainterPath star;
+                star.moveTo(9.0, 2.8);
+                star.quadTo(9.0, 9.0, 15.2, 9.0);
+                star.quadTo(9.0, 9.0, 9.0, 15.2);
+                star.quadTo(9.0, 9.0, 2.8, 9.0);
+                star.quadTo(9.0, 9.0, 9.0, 2.8);
+                p.drawPath(star);
+            });
+            p.drawLine(QPointF(15.2, 13.0), QPointF(15.2, 16.6));
+            p.drawLine(QPointF(13.4, 14.8), QPointF(17.0, 14.8));
+        };
+
     case ToolIcon::Ocr:
         return [](QPainter& p, const Ink&) {
             // 取景框的四个角 + 中间几行字
@@ -352,7 +375,10 @@ Hue hueFor(ToolIcon id)
     case ToolIcon::Translate:
         return kPeach;
     case ToolIcon::Mosaic:
+    case ToolIcon::Beautify:
         return kLavender;
+    case ToolIcon::Spotlight:
+        return kCyan;
     case ToolIcon::Eraser:
         return kPink;
     default:

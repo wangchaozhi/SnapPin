@@ -1,5 +1,14 @@
 #include "recordcapture.h"
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#elif defined(Q_OS_MACOS)
+#include <ApplicationServices/ApplicationServices.h>
+#endif
+
 #include "app/imageutil.h"
 #include "capture/toolicons.h"
 #include "gifencoder.h"
@@ -36,10 +45,27 @@
 
 namespace {
 
-constexpr int kFrameMargin = 3;
+constexpr int kFrameMargin = 6;
 constexpr int kBarShadow = 10;
 constexpr int kBarRadius = 12;
 constexpr size_t kMaxQueueFrames = 14;
+constexpr int kMinRegionSide = 64;
+constexpr qint64 kRippleDurationMs = 320;
+
+void queryMouseButtons(bool& leftDown, bool& rightDown)
+{
+#ifdef Q_OS_MACOS
+    leftDown = CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, kCGMouseButtonLeft);
+    rightDown = CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, kCGMouseButtonRight);
+#elif defined(Q_OS_WIN)
+    leftDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    rightDown = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+#else
+    const Qt::MouseButtons btns = QGuiApplication::mouseButtons();
+    leftDown = btns.testFlag(Qt::LeftButton);
+    rightDown = btns.testFlag(Qt::RightButton);
+#endif
+}
 
 const Qt::WindowFlags kOverlayFlags =
     Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool | Qt::WindowDoesNotAcceptFocus;
@@ -84,16 +110,19 @@ QString expandFileNamePattern(const QString& pattern)
     return out.isEmpty() ? QStringLiteral("SnapPin_") + now.toString(QStringLiteral("yyyyMMdd_HHmmss")) : out;
 }
 
-// 录制选区外框：透明、鼠标穿透、排除出截屏，颜色随录制状态切换
+// 录制选区外框：准备态支持拖拽边框/四角微调选区（内部区域始终透传），录制中完全鼠标穿透
 class RecordRegionFrame : public QWidget {
 public:
     enum class VisualState { Ready, Recording, Paused };
 
-    RecordRegionFrame()
-        : QWidget(nullptr, kOverlayFlags | Qt::WindowTransparentForInput)
+    RecordRegionFrame(const QRect& screenBounds, std::function<void(const QRect&)> onRectChanged)
+        : QWidget(nullptr, kOverlayFlags)
+        , m_screenBounds(screenBounds)
+        , m_onRectChanged(std::move(onRectChanged))
     {
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_ShowWithoutActivating);
+        setMouseTracking(true);
         setupFloatingWindow(this, FloatingLayer::Overlay);
         setWindowExcludedFromCapture(this, true);
     }
@@ -103,6 +132,9 @@ public:
         if (m_visual == s)
             return;
         m_visual = s;
+        const bool resizable = (s == VisualState::Ready);
+        setAttribute(Qt::WA_TransparentForMouseEvents, !resizable);
+        updateMask();
         update();
     }
 
@@ -120,18 +152,144 @@ protected:
             color = QColor(255, 159, 10);
             style = Qt::DashLine;
         }
+        const QRectF r = QRectF(rect()).adjusted(kFrameMargin - 1.5, kFrameMargin - 1.5, -(kFrameMargin - 1.5),
+                                                 -(kFrameMargin - 1.5));
         p.setPen(QPen(color, 2, style));
-        p.drawRoundedRect(QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5), 4, 4);
+        p.drawRoundedRect(r, 4, 4);
+
+        // 准备态在四角绘制可拖拽手柄，提示用户可微调选区
+        if (m_visual == VisualState::Ready) {
+            p.setPen(QPen(Qt::white, 1.2));
+            p.setBrush(color);
+            const QPointF corners[] = {r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()};
+            for (const QPointF& pt : corners)
+                p.drawEllipse(pt, 4.0, 4.0);
+        }
     }
 
-    void resizeEvent(QResizeEvent*) override
+    void resizeEvent(QResizeEvent*) override { updateMask(); }
+
+    void mousePressEvent(QMouseEvent* e) override
     {
-        const QRegion outer(rect());
-        setMask(outer.subtracted(QRegion(rect().adjusted(kFrameMargin, kFrameMargin, -kFrameMargin, -kFrameMargin))));
+        if (m_visual != VisualState::Ready || e->button() != Qt::LeftButton)
+            return;
+        m_dragEdges = hitEdges(e->position().toPoint());
+        if (m_dragEdges != 0) {
+            m_dragStartGlobal = e->globalPosition().toPoint();
+            m_dragStartRect = geometry().adjusted(kFrameMargin, kFrameMargin, -kFrameMargin, -kFrameMargin);
+        }
+    }
+
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (m_visual != VisualState::Ready)
+            return;
+        if (m_dragEdges == 0) {
+            updateCursorForEdges(hitEdges(e->position().toPoint()));
+            return;
+        }
+        const QPoint d = e->globalPosition().toPoint() - m_dragStartGlobal;
+        QRect r = m_dragStartRect;
+        if (m_dragEdges & 1)
+            r.setLeft(qBound(m_screenBounds.left(), r.left() + d.x(), r.right() - kMinRegionSide + 1));
+        if (m_dragEdges & 2)
+            r.setRight(qBound(r.left() + kMinRegionSide - 1, r.right() + d.x(), m_screenBounds.right()));
+        if (m_dragEdges & 4)
+            r.setTop(qBound(m_screenBounds.top(), r.top() + d.y(), r.bottom() - kMinRegionSide + 1));
+        if (m_dragEdges & 8)
+            r.setBottom(qBound(r.top() + kMinRegionSide - 1, r.bottom() + d.y(), m_screenBounds.bottom()));
+        if (m_onRectChanged)
+            m_onRectChanged(r);
+    }
+
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (e->button() == Qt::LeftButton)
+            m_dragEdges = 0;
     }
 
 private:
+    void updateMask()
+    {
+        const QRegion outer(rect());
+        const int inner = (m_visual == VisualState::Ready) ? kFrameMargin + 3 : kFrameMargin;
+        setMask(outer.subtracted(QRegion(rect().adjusted(inner, inner, -inner, -inner))));
+    }
+
+    int hitEdges(const QPoint& pt) const
+    {
+        constexpr int kCorner = 16;
+        int edges = 0;
+        if (pt.x() <= kCorner)
+            edges |= 1;
+        else if (pt.x() >= width() - kCorner)
+            edges |= 2;
+        if (pt.y() <= kCorner)
+            edges |= 4;
+        else if (pt.y() >= height() - kCorner)
+            edges |= 8;
+        return edges;
+    }
+
+    void updateCursorForEdges(int edges)
+    {
+        if (edges == (1 | 4) || edges == (2 | 8))
+            setCursor(Qt::SizeFDiagCursor);
+        else if (edges == (2 | 4) || edges == (1 | 8))
+            setCursor(Qt::SizeBDiagCursor);
+        else if (edges == 1 || edges == 2)
+            setCursor(Qt::SizeHorCursor);
+        else if (edges == 4 || edges == 8)
+            setCursor(Qt::SizeVerCursor);
+        else
+            unsetCursor();
+    }
+
     VisualState m_visual = VisualState::Ready;
+    QRect m_screenBounds;
+    std::function<void(const QRect&)> m_onRectChanged;
+    int m_dragEdges = 0;
+    QPoint m_dragStartGlobal;
+    QRect m_dragStartRect;
+};
+
+// 3-2-1 录制倒计时浮窗（选区中央半透明圆形数字，鼠标穿透、排除出截屏）
+class CountdownBadge : public QWidget {
+public:
+    CountdownBadge()
+        : QWidget(nullptr, kOverlayFlags | Qt::WindowTransparentForInput)
+    {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_ShowWithoutActivating);
+        setFixedSize(96, 96);
+        setupFloatingWindow(this, FloatingLayer::Overlay);
+        setWindowExcludedFromCapture(this, true);
+    }
+
+    void setNumber(int n)
+    {
+        m_num = n;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(20, 22, 26, 200));
+        p.drawEllipse(rect().adjusted(4, 4, -4, -4));
+        p.setPen(Qt::white);
+        QFont f = font();
+        f.setPixelSize(46);
+        f.setBold(true);
+        p.setFont(f);
+        p.drawText(rect(), Qt::AlignCenter, QString::number(m_num));
+    }
+
+private:
+    int m_num = 3;
 };
 
 // 飞书风格悬浮录制控制条：圆角胶囊卡片 + 阴影 + 跟随系统深浅色 + 支持拖动
@@ -339,12 +497,28 @@ RecordCaptureSession::RecordCaptureSession(IScreenCapturer* capturer, const AppS
     const int savedGifFps = cfg.value(QStringLiteral("record/gifFps"), 15).toInt();
     m_gifFps = (savedGifFps == 10 || savedGifFps == 20) ? savedGifFps : 15;
     m_recordCursor = cfg.value(QStringLiteral("record/cursor"), true).toBool();
+    m_countdownEnabled = cfg.value(QStringLiteral("record/countdown"), false).toBool();
 
     m_captureTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_captureTimer, &QTimer::timeout, this, &RecordCaptureSession::captureTick);
 
     m_uiTimer.setInterval(500);
     connect(&m_uiTimer, &QTimer::timeout, this, &RecordCaptureSession::updateTimerUi);
+
+    m_countdownTimer.setInterval(1000);
+    connect(&m_countdownTimer, &QTimer::timeout, this, [this] {
+        if (m_state != State::Countdown)
+            return;
+        --m_countdownLeft;
+        if (m_countdownLeft <= 0) {
+            m_countdownTimer.stop();
+            if (m_countdownOverlay)
+                m_countdownOverlay->hide();
+            beginRecording();
+        } else if (m_countdownOverlay) {
+            static_cast<CountdownBadge*>(m_countdownOverlay)->setNumber(m_countdownLeft);
+        }
+    });
 
     m_autoCloseTimer.setSingleShot(true);
     m_autoCloseTimer.setInterval(10000);
@@ -363,6 +537,7 @@ RecordCaptureSession::~RecordCaptureSession()
     m_queueCv.notify_all();
     if (m_worker.joinable())
         m_worker.join();
+    delete m_countdownOverlay;
     delete m_frame;
     delete m_bar;
 }
@@ -378,10 +553,11 @@ void RecordCaptureSession::start()
 
 void RecordCaptureSession::createUi()
 {
-    m_frame = new RecordRegionFrame;
+    m_frame = new RecordRegionFrame(m_screen->geometry(), [this](const QRect& r) { applyRegionRect(r); });
+    m_countdownOverlay = new CountdownBadge;
 
     auto* bar = new RecordControlBar([this] {
-        if (m_state == State::Ready || m_state == State::Done)
+        if (m_state == State::Ready || m_state == State::Done || m_state == State::Countdown)
             closeSession();
         else if (m_state == State::Recording || m_state == State::Paused)
             discardAndClose();
@@ -494,6 +670,19 @@ void RecordCaptureSession::createUi()
         updateCursorUi();
     });
 
+    m_countdownBtn = new QPushButton(readyPage);
+    m_countdownBtn->setObjectName(QStringLiteral("RecPillBtn"));
+    m_countdownBtn->setCheckable(true);
+    m_countdownBtn->setChecked(m_countdownEnabled);
+    m_countdownBtn->setCursor(Qt::PointingHandCursor);
+    m_countdownBtn->setFocusPolicy(Qt::NoFocus);
+    m_countdownBtn->setToolTip(tr("开启或关闭 3 秒录制倒计时"));
+    connect(m_countdownBtn, &QPushButton::toggled, this, [this](bool on) {
+        m_countdownEnabled = on;
+        QSettings().setValue(QStringLiteral("record/countdown"), m_countdownEnabled);
+        updateCountdownUi();
+    });
+
     m_sizeLabel = new QLabel(QStringLiteral("%1×%2").arg(m_globalRect.width()).arg(m_globalRect.height()), readyPage);
     m_sizeLabel->setObjectName(QStringLiteral("RecDimText"));
 
@@ -501,7 +690,7 @@ void RecordCaptureSession::createUi()
     startBtn->setObjectName(QStringLiteral("RecStartBtn"));
     startBtn->setCursor(Qt::PointingHandCursor);
     startBtn->setFocusPolicy(Qt::NoFocus);
-    connect(startBtn, &QPushButton::clicked, this, &RecordCaptureSession::beginRecording);
+    connect(startBtn, &QPushButton::clicked, this, &RecordCaptureSession::onStartClicked);
 
     auto* readyClose = new QPushButton(QStringLiteral("×"), readyPage);
     readyClose->setObjectName(QStringLiteral("RecCloseBtn"));
@@ -515,6 +704,7 @@ void RecordCaptureSession::createUi()
     readyLay->addWidget(m_fpsBtn);
     readyLay->addWidget(m_qualityBtn);
     readyLay->addWidget(m_cursorBtn);
+    readyLay->addWidget(m_countdownBtn);
     readyLay->addWidget(m_sizeLabel);
     readyLay->addWidget(makeVLine(readyPage));
     readyLay->addWidget(startBtn);
@@ -621,6 +811,7 @@ void RecordCaptureSession::createUi()
     updateFormatUi();
     updateQualityUi();
     updateCursorUi();
+    updateCountdownUi();
     m_stack->setCurrentIndex(0);
 }
 
@@ -685,6 +876,46 @@ void RecordCaptureSession::updateCursorUi()
         m_bar->adjustSize();
 }
 
+void RecordCaptureSession::updateCountdownUi()
+{
+    m_countdownBtn->setText(m_countdownEnabled ? tr("3s 倒计时") : tr("无倒计时"));
+    if (m_bar && m_bar->isVisible())
+        m_bar->adjustSize();
+}
+
+void RecordCaptureSession::applyRegionRect(const QRect& newGlobalRect)
+{
+    if (!m_screen || m_state != State::Ready)
+        return;
+    m_globalRect = newGlobalRect & m_screen->geometry();
+    const QRect local = m_globalRect.translated(-m_screen->geometry().topLeft());
+    m_physRect = QRectF(local.x() * m_dpr, local.y() * m_dpr, local.width() * m_dpr, local.height() * m_dpr).toRect();
+    if (m_frame)
+        m_frame->setGeometry(m_globalRect.adjusted(-kFrameMargin, -kFrameMargin, kFrameMargin, kFrameMargin));
+    if (m_sizeLabel)
+        m_sizeLabel->setText(QStringLiteral("%1×%2").arg(m_globalRect.width()).arg(m_globalRect.height()));
+    positionBar();
+}
+
+void RecordCaptureSession::onStartClicked()
+{
+    if (m_state != State::Ready || !m_screen)
+        return;
+    if (!m_countdownEnabled) {
+        beginRecording();
+        return;
+    }
+    m_state = State::Countdown;
+    m_countdownLeft = 3;
+    if (m_bar)
+        m_bar->hide();
+    auto* badge = static_cast<CountdownBadge*>(m_countdownOverlay);
+    badge->setNumber(m_countdownLeft);
+    badge->move(m_globalRect.center() - QPoint(badge->width() / 2, badge->height() / 2));
+    badge->show();
+    m_countdownTimer.start();
+}
+
 QString RecordCaptureSession::makeOutputPath() const
 {
     QString dir = m_settings.quickSaveDir;
@@ -704,8 +935,10 @@ QString RecordCaptureSession::makeOutputPath() const
 
 void RecordCaptureSession::beginRecording()
 {
-    if (m_state != State::Ready || !m_screen)
+    if ((m_state != State::Ready && m_state != State::Countdown) || !m_screen)
         return;
+    if (m_bar && !m_bar->isVisible())
+        m_bar->show();
 
     m_activeFps = (m_format == Format::Mp4) ? m_mp4Fps : m_gifFps;
     auto fitMaxSide = [](int w, int h, int maxSide, bool even) {
@@ -742,6 +975,8 @@ void RecordCaptureSession::beginRecording()
     m_accumulatedMs = 0;
     m_lastFrameMs = -1;
     m_lastEnqueuedFrame = QImage();
+    m_ripples.clear();
+    queryMouseButtons(m_prevLeftDown, m_prevRightDown);
     m_blinkOn = true;
     m_stopWorker = false;
     m_abortWorker = false;
@@ -819,8 +1054,10 @@ void RecordCaptureSession::captureTick()
     const QRect r = m_physRect & QRect(QPoint(0, 0), shot.size());
     if (r.isEmpty())
         return;
-    if (m_recordCursor)
+    if (m_recordCursor) {
+        paintClickRipples(shot);
         m_capturer->paintCursor(shot, m_screen);
+    }
 
     const qint64 nowMs = m_accumulatedMs + m_clock.elapsed();
     QImage img = shot.copy(r).toImage().convertToFormat(QImage::Format_RGB32);
@@ -865,6 +1102,46 @@ void RecordCaptureSession::captureTick()
         m_queue.push_back(QueuedFrame{std::move(img), nowMs, delayMs});
     }
     m_queueCv.notify_one();
+}
+
+void RecordCaptureSession::paintClickRipples(QPixmap& shot)
+{
+    if (!m_screen)
+        return;
+    const qint64 nowMs = m_accumulatedMs + m_clock.elapsed();
+    bool leftDown = false, rightDown = false;
+    queryMouseButtons(leftDown, rightDown);
+
+    const QPoint cursorGlobal = QCursor::pos();
+    const QPoint localPos = cursorGlobal - m_screen->geometry().topLeft();
+    if (m_globalRect.contains(cursorGlobal)) {
+        if (leftDown && !m_prevLeftDown)
+            m_ripples.push_back({localPos, nowMs, false});
+        if (rightDown && !m_prevRightDown)
+            m_ripples.push_back({localPos, nowMs, true});
+    }
+    m_prevLeftDown = leftDown;
+    m_prevRightDown = rightDown;
+
+    m_ripples.erase(std::remove_if(m_ripples.begin(), m_ripples.end(),
+                                   [nowMs](const ClickRipple& rp) { return nowMs - rp.startMs > kRippleDurationMs; }),
+                    m_ripples.end());
+    if (m_ripples.empty())
+        return;
+
+    QPainter p(&shot);
+    p.setRenderHint(QPainter::Antialiasing);
+    for (const ClickRipple& rp : m_ripples) {
+        const qreal t = qBound(0.0, qreal(nowMs - rp.startMs) / qreal(kRippleDurationMs), 1.0);
+        const qreal radius = 6.0 + 20.0 * t;
+        QColor c = rp.rightButton ? QColor(245, 63, 63) : QColor(0, 122, 255);
+        c.setAlphaF((1.0 - t) * 0.75);
+        p.setPen(QPen(c, 2.2));
+        QColor fill = c;
+        fill.setAlphaF((1.0 - t) * 0.22);
+        p.setBrush(fill);
+        p.drawEllipse(QPointF(rp.localPos), radius, radius);
+    }
 }
 
 void RecordCaptureSession::stopAndExport()
@@ -1071,7 +1348,10 @@ void RecordCaptureSession::closeSession()
     m_closed = true;
     m_captureTimer.stop();
     m_uiTimer.stop();
+    m_countdownTimer.stop();
     m_autoCloseTimer.stop();
+    if (m_countdownOverlay)
+        m_countdownOverlay->hide();
     if (m_frame)
         m_frame->hide();
     if (m_bar)

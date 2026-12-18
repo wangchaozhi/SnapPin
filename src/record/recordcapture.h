@@ -56,13 +56,17 @@ private:
     void updateFpsUi();
     void updateQualityUi();
     void updateCursorUi();
+    void updateCountdownUi();
     void updateTimerUi();
+    void applyRegionRect(const QRect& newGlobalRect);
 
+    void onStartClicked();
     void beginRecording();
     void togglePause();
     void stopAndExport();
     void discardAndClose();
     void captureTick();
+    void paintClickRipples(QPixmap& shot);
     void workerLoop();
     void onExportFinished(bool ok, const QString& error);
 
@@ -85,13 +89,24 @@ private:
     int m_gifFps = 15;
     int m_activeFps = 30;
     bool m_recordCursor = true;
+    bool m_countdownEnabled = false;
+    int m_countdownLeft = 0;
     int m_outWidth = 0;
     int m_outHeight = 0;
     QString m_outputPath;
 
-    enum class State { Ready, Recording, Paused, Exporting, Done };
+    enum class State { Ready, Countdown, Recording, Paused, Exporting, Done };
     State m_state = State::Ready;
     bool m_closed = false;
+
+    struct ClickRipple {
+        QPoint localPos; // 相对屏幕逻辑坐标
+        qint64 startMs = 0;
+        bool rightButton = false;
+    };
+    std::vector<ClickRipple> m_ripples;
+    bool m_prevLeftDown = false;
+    bool m_prevRightDown = false;
 
     // 录制计时（扣除暂停时长）
     QElapsedTimer m_clock;
@@ -100,6 +115,7 @@ private:
     QImage m_lastEnqueuedFrame; // MP4 VFR 静止帧检测用
     QTimer m_captureTimer;
     QTimer m_uiTimer;
+    QTimer m_countdownTimer;
     QTimer m_autoCloseTimer;
     bool m_blinkOn = true;
 
@@ -113,6 +129,7 @@ private:
 
     // UI 控件
     QWidget* m_frame = nullptr;
+    QWidget* m_countdownOverlay = nullptr;
     QWidget* m_bar = nullptr;
     QStackedWidget* m_stack = nullptr;
 
@@ -122,6 +139,7 @@ private:
     QPushButton* m_fpsBtn = nullptr;
     QPushButton* m_qualityBtn = nullptr;
     QPushButton* m_cursorBtn = nullptr;
+    QPushButton* m_countdownBtn = nullptr;
     QLabel* m_sizeLabel = nullptr;
 
     // Recording 页控件

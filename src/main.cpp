@@ -1,4 +1,5 @@
 #include "app/appcontext.h"
+#include "app/i18n.h"
 
 #include <QApplication>
 #include <QLocalServer>
@@ -30,6 +31,7 @@ bool waitForServerGone(const QString& serverName)
 int main(int argc, char* argv[])
 {
     QApplication app(argc, argv);
+    installAppTranslator(app);
     QApplication::setApplicationName(QStringLiteral("SnapPin"));
     QApplication::setOrganizationName(QStringLiteral("SnapPin"));
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));

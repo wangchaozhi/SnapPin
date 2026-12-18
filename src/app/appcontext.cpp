@@ -442,6 +442,8 @@ void AppContext::startLongCapture(const QRect& globalRect)
     QScreen* screen = QGuiApplication::screenAt(globalRect.center());
     if (!screen)
         return;
+    if (!screen->geometry().contains(globalRect) && m_tray)
+        m_tray->showMessage(tr("长截图"), tr("选区跨越多块屏幕，已自动贴合当前主选区所在屏幕"), QSystemTrayIcon::Information, 2500);
     m_scrollSession = new ScrollCaptureSession(m_platform.capturer.get(), m_platform.wheelThrottle.get(), screen,
                                                globalRect, this);
     connect(m_scrollSession, &ScrollCaptureSession::finished, this,
@@ -459,6 +461,8 @@ void AppContext::startRecordCapture(const QRect& globalRect)
     QScreen* screen = QGuiApplication::screenAt(globalRect.center());
     if (!screen)
         return;
+    if (!screen->geometry().contains(globalRect) && m_tray)
+        m_tray->showMessage(tr("录屏"), tr("选区跨越多块屏幕，已自动贴合当前主选区所在屏幕"), QSystemTrayIcon::Information, 2500);
     m_recordSession = new RecordCaptureSession(m_platform.capturer.get(), m_settings, screen, globalRect, this);
     connect(m_recordSession, &RecordCaptureSession::finished, this,
             [this](const QString& path, RecordCaptureSession::Format) {

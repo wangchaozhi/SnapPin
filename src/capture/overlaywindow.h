@@ -121,4 +121,5 @@ private:
     QTimer m_widthHintTimer; // 运行期间在光标处显示粗细预览
     int m_wheelAccum = 0;
     int m_regionIndex = -1;  // 区域历史中当前显示的位置，-1 表示还没切换过
+    bool m_beautify = false; // 导出时是否套用圆角阴影渐变美化
 };

@@ -16,3 +16,6 @@ QString expandFileNamePattern(const QString& pattern, const QDateTime& when);
 
 // 把纯文本渲染成图片（贴文字用），按指定缩放比生成清晰图像
 QImage renderTextImage(const QString& text, qreal devicePixelRatio);
+
+// 截图美化：为截图添加柔和渐变背景、圆角裁切与多层自然阴影
+QImage beautifyScreenshot(const QImage& image);
