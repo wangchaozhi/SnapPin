@@ -59,26 +59,28 @@ QRgb sampleEdgeColor(const QImage& img, int x0, int x1, int y)
     return best;
 }
 
-// 判断 [x0, x1) 在 img 中是否包含显著的非纯色内容（用于区分真正的侧边栏和纯白留白）
+// 判断 [x0, x1) 在 img 中是否包含显著的非纯色内容（用于区分真正的侧边栏和仅有背景色/水平分割线的留白）
 bool regionHasContent(const QImage& img, int x0, int x1)
 {
     const int w = x1 - x0;
     if (w < 32 || img.height() < 16)
         return false;
-    const QRgb bg = sampleEdgeColor(img, x0, x1, img.height() / 2);
     const int xStep = std::max(1, w / 24);
     const int yStep = std::max(1, img.height() / 48);
-    int total = 0;
-    int nonBg = 0;
+    int totalRows = 0;
+    int texturedRows = 0;
     for (int y = 0; y < img.height(); y += yStep) {
         const auto* line = reinterpret_cast<const QRgb*>(img.constScanLine(y));
-        for (int x = x0; x < x1; x += xStep) {
-            ++total;
-            if (rgbMaxDiff(line[x], bg) > 12)
-                ++nonBg;
+        ++totalRows;
+        const QRgb first = line[x0];
+        for (int x = x0 + xStep; x < x1; x += xStep) {
+            if (rgbMaxDiff(line[x], first) > 12) {
+                ++texturedRows;
+                break;
+            }
         }
     }
-    return total > 0 && nonBg * 100 >= total * 3;
+    return totalRows > 0 && texturedRows * 100 >= totalRows * 15;
 }
 
 } // namespace
