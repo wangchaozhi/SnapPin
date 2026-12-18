@@ -15,10 +15,12 @@ public:
     ~PinManager() override;
 
     PinWindow* pin(const QImage& image, const QPoint& globalTopLeft);
+    static bool canPinClipboard(); // 快速判断剪贴板里是否有可贴的图片、图片文件或非空文字
     bool pinClipboard(); // 剪贴板里没有图片或文字时返回 false
     void toggleVisible();
     void closeAll();
     int count() const { return int(m_pins.size()); }
+    int closedCount() const { return int(m_closed.size()); }
 
     bool restoreClosed(); // 恢复最近关闭的一张贴图（位置、缩放、旋转都还原）；没有可恢复的返回 false
     int clearClickThrough(); // 取消所有贴图的鼠标穿透，返回取消了几张
