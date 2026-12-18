@@ -21,9 +21,11 @@
 
 namespace {
 
-constexpr int kCaptureIntervalMs = 40; // ~25 FPS 持续采帧
-constexpr size_t kMaxQueueFrames = 8;  // 有界帧队列，防内存堆积
+constexpr int kCaptureIntervalMs = 33; // 回退定时器模式 ~30 FPS
+constexpr int kStreamFps = 30;         // 原生 SCStream 录制帧率
+constexpr size_t kMaxQueueFrames = 24; // 有界帧队列，吸收惯性快滑突发帧
 constexpr qint64 kPreviewIntervalMs = 60;
+constexpr int kNoMatchWarnThreshold = 3; // 连续失配达到此次数才提示“滚动过快”，过滤偶发撕裂帧
 constexpr int kFrameMargin = 3;        // 边框画在选区外，不会被截进去
 constexpr int kScrollbarIgnore = 24;   // 逻辑像素：右侧滚动条区域不参与匹配
 constexpr int kPreviewW = 164;
@@ -230,6 +232,7 @@ ScrollCaptureSession::ScrollCaptureSession(IScreenCapturer* capturer, QScreen* s
 
 ScrollCaptureSession::~ScrollCaptureSession()
 {
+    stopStream();
     stopWorker(false);
     delete m_frame;
     delete m_panel;
@@ -268,10 +271,18 @@ void ScrollCaptureSession::start()
                  .arg(m_physRect.height())
                  .arg(m_dpr));
 
-    // 等遮罩完全消失后再抓取首帧并启动连续录制
+    // 等遮罩完全消失后再启动原生区域帧流（macOS SCStream 30 FPS 无阻塞），不支持时回退定时器 grab
     QTimer::singleShot(180, this, [this] {
-        if (m_closed)
+        if (m_closed || !m_screen)
             return;
+        const QRect localRect = m_globalRect.translated(-m_screen->geometry().topLeft());
+        m_regionStream = m_capturer->createRegionStream(m_screen, localRect, kStreamFps);
+        if (m_regionStream && m_regionStream->start([this](QImage frame) { enqueueFrame(std::move(frame)); })) {
+            debugLog(QStringLiteral("native region stream started at %1 fps").arg(kStreamFps));
+            return;
+        }
+        m_regionStream.reset();
+        debugLog(QStringLiteral("falling back to timer capture at %1 ms").arg(kCaptureIntervalMs));
         tick();
         if (!m_closed)
             m_timer.start();
@@ -375,7 +386,14 @@ void ScrollCaptureSession::tick()
         return;
 
     // 统一转为 32 位 RGB32，避免 HDR / 10-bit 显示器下像素格式异常
-    QImage frame = shot.copy(r).toImage().convertToFormat(QImage::Format_RGB32);
+    enqueueFrame(shot.copy(r).toImage().convertToFormat(QImage::Format_RGB32));
+}
+
+void ScrollCaptureSession::enqueueFrame(QImage&& frame)
+{
+    if (frame.isNull() || m_pausedAtomic.load(std::memory_order_relaxed)
+        || m_fullAtomic.load(std::memory_order_relaxed))
+        return;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (m_stopWorker || m_drainAndStop)
@@ -385,6 +403,14 @@ void ScrollCaptureSession::tick()
         m_queue.push_back(std::move(frame));
     }
     m_cv.notify_one();
+}
+
+void ScrollCaptureSession::stopStream()
+{
+    if (m_regionStream) {
+        m_regionStream->stop();
+        m_regionStream.reset();
+    }
 }
 
 void ScrollCaptureSession::workerLoop()
@@ -431,7 +457,7 @@ void ScrollCaptureSession::workerLoop()
         const int totalH = m_stitcher.resultHeight();
         const int stitched = m_stitcher.stitchedFrames();
         if (mustRender && totalH > 0) {
-            const int width = m_physRect.width();
+            const int width = qMax(1, frame.width());
             const int visibleH = qMin(totalH, qMax(1, width * kPreviewH / kPreviewW));
             const QRect view = m_stitcher.currentView();
             const int y = qBound(0, view.center().y() - visibleH / 2, qMax(0, totalH - visibleH));
@@ -483,16 +509,22 @@ void ScrollCaptureSession::onWorkerUpdate(ScrollStitcher::Result r, int totalHei
 
     auto* frameWidget = static_cast<RegionFrame*>(m_frame);
     if (r == ScrollStitcher::Result::NoMatch) {
-        if (frameWidget && !m_paused)
-            frameWidget->setState(RegionFrame::State::Warning);
-        updateStatus(tr("滚动过快，请慢一点或往回滚"), true);
+        ++m_consecutiveNoMatch;
+        if (m_consecutiveNoMatch >= kNoMatchWarnThreshold) {
+            if (frameWidget && !m_paused)
+                frameWidget->setState(RegionFrame::State::Warning);
+            updateStatus(tr("滚动过快，请慢一点或往回滚"), true);
+        }
     } else if (r == ScrollStitcher::Result::Full) {
         m_full = true;
+        m_fullAtomic.store(true, std::memory_order_relaxed);
         m_timer.stop();
+        stopStream();
         if (frameWidget)
             frameWidget->setState(RegionFrame::State::Paused);
         updateStatus(tr("已达到最大高度"), true);
     } else {
+        m_consecutiveNoMatch = 0;
         if (frameWidget && !m_paused)
             frameWidget->setState(RegionFrame::State::Recording);
         if (m_paused)
@@ -509,6 +541,8 @@ void ScrollCaptureSession::togglePause()
     if (m_closed || m_full)
         return;
     m_paused = !m_paused;
+    m_pausedAtomic.store(m_paused, std::memory_order_relaxed);
+    m_consecutiveNoMatch = 0;
     if (m_pauseBtn)
         m_pauseBtn->setText(m_paused ? tr("继续") : tr("暂停"));
     if (m_dot) {
@@ -567,6 +601,7 @@ void ScrollCaptureSession::debugLog(const QString& line, const QImage* frame)
 void ScrollCaptureSession::finish(FinishAction action)
 {
     m_timer.stop();
+    stopStream();
     stopWorker(true);
     m_stitcher.finalize();
     QImage img = m_stitcher.result();
@@ -586,6 +621,7 @@ void ScrollCaptureSession::close()
         return;
     m_closed = true;
     m_timer.stop();
+    stopStream();
     stopWorker(false);
     if (m_frame)
         m_frame->hide();

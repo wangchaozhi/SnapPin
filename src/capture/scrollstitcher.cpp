@@ -335,7 +335,8 @@ void ScrollStitcher::bandsFromShift(const QImage& a, const Rows& ra, const QImag
 }
 
 bool ScrollStitcher::locate(const QImage& frame, int frameTop, const Rows& region, const QImage& bodyImg, int bodyTop,
-                            const Rows& bodyRows, int x0, int x1, int from, int to, int& pos, double* outScore) const
+                            const Rows& bodyRows, int x0, int x1, int from, int to, int& pos, double* outScore,
+                            bool relaxed) const
 {
     const int m = int(region.profile.size());
     const int bodyH = int(bodyRows.profile.size());
@@ -514,12 +515,15 @@ bool ScrollStitcher::locate(const QImage& frame, int frameTop, const Rows& regio
         }
     }
 
+    const double sureScore = relaxed ? 0.84 : kSureScore;
+    const double minMargin = relaxed ? 0.10 : kMinMargin;
+
     if (!best.valid || best.score < kMinScore)
         return false;
     pos = best.p;
     if (outScore)
         *outScore = best.score;
-    if (best.score >= kSureScore)
+    if (best.score >= sureScore)
         return true;
 
     // 排除最佳位置所在的“山丘”后，计算全范围内的次优峰得分
@@ -563,7 +567,7 @@ bool ScrollStitcher::locate(const QImage& frame, int frameTop, const Rows& regio
     if (qEnvironmentVariableIsSet("SNAPPIN_STITCH_DEBUG"))
         std::fprintf(stderr, "    locate best %d (%.3f) second %d (%.3f) range [%d,%d] cols [%d,%d)\n", pos,
                      best.score, secondPos, second, from, to, x0, x1);
-    return best.score - second >= kMinMargin;
+    return best.score - second >= minMargin;
 }
 
 bool ScrollStitcher::framesNearlySame(const Rows& a, const Rows& b, int bodyOffset) const
@@ -755,7 +759,7 @@ ScrollStitcher::Result ScrollStitcher::commitInitial(const QImage& frame)
             m_top = m_bottom = 0;
             return Result::NoMatch;
         }
-        if (pos == shift)
+        if (std::abs(pos - shift) <= 2 || round == 2)
             break;
         shift = pos;
     }
@@ -815,7 +819,7 @@ ScrollStitcher::Result ScrollStitcher::add(const QImage& frameIn)
 
         // 连续录帧模式：先粗测与首帧位移；若位移太小则暂存为待提交帧，待滚出足够距离再锁定吸顶/侧边栏
         const int h = frame.height();
-        const int warmupPx = qBound(16, h / 12, 36);
+        const int warmupPx = qBound(24, h / 10, 48);
         int x0 = 0, x1 = qMax(1, frame.width() - qMin(m_ignoreRight, frame.width() / 4));
         bool leftBar = false, rightBar = false;
         detectActiveColumns(m_first, frame, x0, x1, leftBar, rightBar);
@@ -871,7 +875,7 @@ ScrollStitcher::Result ScrollStitcher::add(const QImage& frameIn)
         int dy = 0;
         double bridgeScore = 0.0;
         if (locate(frame, m_top, region, m_prevFrame, m_top, m_prevRegionRows, m_activeLeft, m_activeRight,
-                   -maxBridge, maxBridge, dy, &bridgeScore)) {
+                   -maxBridge, maxBridge, dy, &bridgeScore, true)) {
             if (dy == 0)
                 return Result::Unchanged;
             const int predPos = m_prevPos + dy;

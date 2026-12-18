@@ -12,11 +12,26 @@
 class QScreen;
 class QWidget;
 
+// 连续区域帧流：用于录制式长截图的高帧率无阻塞采帧（macOS 上使用 ScreenCaptureKit SCStream，
+// 其他平台由调用方回退到定时器 grab）
+class IRegionStream {
+public:
+    virtual ~IRegionStream() = default;
+    virtual bool start(std::function<void(QImage)> onFrame) = 0;
+    virtual void stop() = 0;
+};
+
 // 截屏：返回指定屏幕的整屏图像（物理像素，devicePixelRatio 设为该屏缩放比例）
 class IScreenCapturer {
 public:
     virtual ~IScreenCapturer() = default;
     virtual QPixmap grab(QScreen* screen) = 0;
+    // 创建指定区域的连续帧流（localRect 为屏幕局部逻辑坐标）；返回 nullptr 表示由调用方用定时器 grab 回退
+    virtual std::unique_ptr<IRegionStream> createRegionStream(QScreen* screen, const QRect& localRect, int fps)
+    {
+        Q_UNUSED(screen) Q_UNUSED(localRect) Q_UNUSED(fps)
+        return nullptr;
+    }
     // 截屏后端，取值由平台决定（Windows: "auto" = DXGI 优先，"gdi"）
     virtual void setBackend(const QString&) {}
     // 把截图那一刻的鼠标指针（实际形状）画进截图；不支持的平台什么也不做

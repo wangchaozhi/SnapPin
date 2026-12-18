@@ -8,11 +8,14 @@
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
+#include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <thread>
 
+class IRegionStream;
 class IScreenCapturer;
 class QLabel;
 class QPushButton;
@@ -38,7 +41,9 @@ signals:
 
 private:
     void tick();
+    void enqueueFrame(QImage&& frame);
     void workerLoop();
+    void stopStream();
     void stopWorker(bool drain);
     void onWorkerUpdate(ScrollStitcher::Result r, int totalHeight, int stitchedFrames, const QImage& preview);
     void togglePause();
@@ -68,6 +73,10 @@ private:
     bool m_paused = false;
     bool m_closed = false;
     bool m_full = false;
+    int m_consecutiveNoMatch = 0;
+    std::atomic<bool> m_pausedAtomic{false};
+    std::atomic<bool> m_fullAtomic{false};
+    std::unique_ptr<IRegionStream> m_regionStream;
     int m_previewTargetW = 164;
     int m_previewTargetH = 300;
     qreal m_previewDpr = 1.0;
