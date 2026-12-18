@@ -19,7 +19,7 @@ public:
             close();
     }
 
-    bool open(const QString& filePath, int width, int height, int fps) override
+    bool open(const QString& filePath, int width, int height, int fps, int quality) override
     {
         if (m_opened)
             close();
@@ -44,12 +44,17 @@ public:
                 return false;
             }
 
-            // 针对桌面文字/UI 优化的高清码率
-            const double rawRate = double(m_width) * double(m_height) * double(m_fps) * 0.16;
-            const int bitRate = int(qBound(1500000.0, rawRate, 18000000.0));
+            // 针对桌面录屏标定的 H.264 压缩码率（0=小体积清晰, 1=标准, 2=高清）
+            const int q = qBound(0, quality, 2);
+            const double bpp = (q == 0) ? 0.028 : (q == 1 ? 0.052 : 0.10);
+            const double minRate = (q == 0) ? 300000.0 : (q == 1 ? 500000.0 : 1000000.0);
+            const double maxRate = (q == 0) ? 1800000.0 : (q == 1 ? 4000000.0 : 10000000.0);
+            const double rawRate = double(m_width) * double(m_height) * double(m_fps) * bpp;
+            const int bitRate = int(qBound(minRate, rawRate, maxRate));
             NSDictionary* compression = @{
                 AVVideoAverageBitRateKey : @(bitRate),
-                AVVideoMaxKeyFrameIntervalKey : @(m_fps * 2),
+                AVVideoMaxKeyFrameIntervalKey : @(m_fps * 5),
+                AVVideoAllowFrameReorderingKey : @YES,
                 AVVideoProfileLevelKey : AVVideoProfileLevelH264HighAutoLevel,
             };
             NSDictionary* videoSettings = @{
@@ -101,8 +106,10 @@ public:
             timestampMs = m_lastPtsMs + 1;
 
         QImage img = frameIn.format() == QImage::Format_RGB32 ? frameIn : frameIn.convertToFormat(QImage::Format_RGB32);
-        if (img.width() != m_width || img.height() != m_height)
-            img = img.copy(0, 0, std::min(img.width(), m_width), std::min(img.height(), m_height));
+        if (std::abs(img.width() - m_width) <= 1 && std::abs(img.height() - m_height) <= 1) {
+            if (img.width() > m_width || img.height() > m_height)
+                img = img.copy(0, 0, std::min(img.width(), m_width), std::min(img.height(), m_height));
+        }
         if (img.width() != m_width || img.height() != m_height)
             img = img.scaled(m_width, m_height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 

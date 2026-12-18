@@ -14,7 +14,7 @@ public:
             close();
     }
 
-    bool open(const QString& filePath, int width, int height, int fps) override
+    bool open(const QString& filePath, int width, int height, int fps, int quality) override
     {
         if (m_opened)
             close();
@@ -30,6 +30,8 @@ public:
         m_fps = qBound(5, fps, 60);
         m_error.clear();
 
+        const int q = qBound(0, quality, 2);
+        const QString crf = (q == 0) ? QStringLiteral("27") : (q == 1 ? QStringLiteral("23") : QStringLiteral("19"));
         m_proc = std::make_unique<QProcess>();
         const QStringList args = {
             QStringLiteral("-y"),
@@ -41,7 +43,7 @@ public:
             QStringLiteral("-c:v"), QStringLiteral("libx264"),
             QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
             QStringLiteral("-preset"), QStringLiteral("veryfast"),
-            QStringLiteral("-crf"), QStringLiteral("20"),
+            QStringLiteral("-crf"), crf,
             QStringLiteral("-movflags"), QStringLiteral("+faststart"),
             filePath,
         };
@@ -60,8 +62,10 @@ public:
         if (!m_opened || !m_proc)
             return false;
         QImage img = frameIn.format() == QImage::Format_RGB32 ? frameIn : frameIn.convertToFormat(QImage::Format_RGB32);
-        if (img.width() != m_width || img.height() != m_height)
-            img = img.copy(0, 0, std::min(img.width(), m_width), std::min(img.height(), m_height));
+        if (std::abs(img.width() - m_width) <= 1 && std::abs(img.height() - m_height) <= 1) {
+            if (img.width() > m_width || img.height() > m_height)
+                img = img.copy(0, 0, std::min(img.width(), m_width), std::min(img.height(), m_height));
+        }
         if (img.width() != m_width || img.height() != m_height)
             img = img.scaled(m_width, m_height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 

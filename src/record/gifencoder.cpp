@@ -9,9 +9,6 @@ namespace {
 constexpr int kHistBits = 5;
 constexpr int kHistShift = 8 - kHistBits;
 constexpr int kHistSize = 1 << (kHistBits * 3); // 32768
-constexpr uint8_t kTransparentIdx = 255;
-constexpr int kMaxColors = 255; // 索引 0..254 为颜色，255 为透明差量色
-constexpr int kDeltaTol = 3;    // 帧间像素差 <= 3 视为未变（大幅提高压缩率）
 
 inline int histIndex(int r, int g, int b)
 {
@@ -76,7 +73,7 @@ struct ColorBox {
 };
 
 // 构建 256 色调色板（索引 255 预留透明）和 15-bit RGB -> 调色板索引 LUT
-void buildPalette(const uint32_t hist[kHistSize], std::array<uint8_t, 256 * 3>& palette,
+void buildPalette(const uint32_t hist[kHistSize], int maxColors, std::array<uint8_t, 256 * 3>& palette,
                   std::vector<uint8_t>& lut)
 {
     palette.fill(0);
@@ -100,14 +97,14 @@ void buildPalette(const uint32_t hist[kHistSize], std::array<uint8_t, 256 * 3>& 
         return;
 
     std::vector<ColorBox> boxes;
-    boxes.reserve(kMaxColors);
+    boxes.reserve(size_t(maxColors));
     ColorBox root;
     root.begin = 0;
     root.end = int(bins.size());
     root.fit(bins);
     boxes.push_back(root);
 
-    while (int(boxes.size()) < kMaxColors) {
+    while (int(boxes.size()) < maxColors) {
         int bestIdx = -1;
         uint64_t bestScore = 0;
         for (int i = 0; i < int(boxes.size()); ++i) {
@@ -195,7 +192,7 @@ GifEncoder::~GifEncoder()
         close();
 }
 
-bool GifEncoder::open(const QString& filePath, int width, int height)
+bool GifEncoder::open(const QString& filePath, int width, int height, int maxColors, int deltaTol, int minDelayMs)
 {
     if (m_opened)
         close();
@@ -212,8 +209,12 @@ bool GifEncoder::open(const QString& filePath, int width, int height)
 
     m_width = width;
     m_height = height;
+    m_maxColors = qBound(15, maxColors, 255);
+    m_deltaTol = qBound(0, deltaTol, 24);
+    m_minDelayMs = qBound(20, minDelayMs, 500);
     m_frameCount = 0;
     m_hasPending = false;
+    m_hasSharedPalette = false;
     m_lastWritten = QImage();
     m_error.clear();
 
@@ -250,13 +251,18 @@ bool GifEncoder::addFrame(const QImage& frameIn, int delayMs)
     img.setDevicePixelRatio(1.0);
 
     if (m_hasPending) {
+        // 压缩档位抽帧：当前待写帧展示时长未达到最小帧间隔时，直接累加延时跳过中间帧
+        if (m_pending.delayMs < m_minDelayMs && m_pending.delayMs + delayMs <= 60000) {
+            m_pending.delayMs += delayMs;
+            return true;
+        }
         // 如果与待写帧几乎完全相同，直接累加延时，跳过冗余帧
         bool same = true;
         for (int y = 0; y < m_height && same; ++y) {
             const auto* a = reinterpret_cast<const QRgb*>(img.constScanLine(y));
             const auto* b = reinterpret_cast<const QRgb*>(m_pending.image.constScanLine(y));
             for (int x = 0; x < m_width; ++x) {
-                if (rgbMaxDiff(a[x], b[x]) > kDeltaTol) {
+                if (rgbMaxDiff(a[x], b[x]) > m_deltaTol) {
                     same = false;
                     break;
                 }
@@ -302,7 +308,7 @@ bool GifEncoder::writeImageBlock(const QImage& curr, const QImage& prev, int del
             const auto* lc = reinterpret_cast<const QRgb*>(curr.constScanLine(y));
             const auto* lp = reinterpret_cast<const QRgb*>(prev.constScanLine(y));
             for (int x = 0; x < m_width; ++x) {
-                if (rgbMaxDiff(lc[x], lp[x]) > kDeltaTol) {
+                if (rgbMaxDiff(lc[x], lp[x]) > m_deltaTol) {
                     x0 = std::min(x0, x);
                     y0 = std::min(y0, y);
                     x1 = std::max(x1, x);
@@ -319,22 +325,73 @@ bool GifEncoder::writeImageBlock(const QImage& curr, const QImage& prev, int del
     const int rw = x1 - x0 + 1;
     const int rh = y1 - y0 + 1;
 
-    // 统计脏矩形内变化像素的颜色直方图
-    std::vector<uint32_t> hist(kHistSize, 0);
-    for (int y = y0; y <= y1; ++y) {
-        const auto* lc = reinterpret_cast<const QRgb*>(curr.constScanLine(y));
-        const auto* lp = hasPrev ? reinterpret_cast<const QRgb*>(prev.constScanLine(y)) : nullptr;
-        for (int x = x0; x <= x1; ++x) {
-            if (lp && rgbMaxDiff(lc[x], lp[x]) <= kDeltaTol)
-                continue;
-            const QRgb px = lc[x];
-            ++hist[size_t(histIndex((px >> 16) & 0xff, (px >> 8) & 0xff, px & 0xff))];
+    // 按目标色数选择最小 2 的幂调色板（32 / 64 / 128 / 256），同时降低 LZW minCodeSize（5 / 6 / 7 / 8），大幅减小 GIF 体积
+    int palBits = 8;
+    if (m_maxColors <= 31)
+        palBits = 5;
+    else if (m_maxColors <= 63)
+        palBits = 6;
+    else if (m_maxColors <= 127)
+        palBits = 7;
+    const int palEntries = 1 << palBits;
+    const uint8_t transparentIdx = uint8_t(palEntries - 1);
+    const int usableColors = std::min(m_maxColors, palEntries - 1);
+
+    // 使用 5-bit RGB 直方图保留文字抗锯齿清晰度
+    auto quantHistIdx = [](QRgb px) -> int {
+        return histIndex((px >> 16) & 0xff, (px >> 8) & 0xff, px & 0xff);
+    };
+
+    // 检查是否可直接复用首帧的共享调色板（避免颜色闪烁并减小每帧开销）
+    bool reuseShared = false;
+    if (m_hasSharedPalette && m_sharedPalBits == palBits) {
+        int changed = 0;
+        int mismatch = 0;
+        for (int y = y0; y <= y1; ++y) {
+            const auto* lc = reinterpret_cast<const QRgb*>(curr.constScanLine(y));
+            const auto* lp = hasPrev ? reinterpret_cast<const QRgb*>(prev.constScanLine(y)) : nullptr;
+            for (int x = x0; x <= x1; ++x) {
+                if (lp && rgbMaxDiff(lc[x], lp[x]) <= m_deltaTol)
+                    continue;
+                ++changed;
+                const uint8_t idx = m_sharedLut[size_t(quantHistIdx(lc[x]))];
+                const QRgb palRgb = qRgb(m_sharedPalette[size_t(idx) * 3],
+                                         m_sharedPalette[size_t(idx) * 3 + 1],
+                                         m_sharedPalette[size_t(idx) * 3 + 2]);
+                if (rgbMaxDiff(lc[x], palRgb) > 24)
+                    ++mismatch;
+            }
         }
+        reuseShared = (changed == 0) || (mismatch * 100 <= changed * 8);
     }
 
-    std::array<uint8_t, 256 * 3> palette;
-    std::vector<uint8_t> lut;
-    buildPalette(hist.data(), palette, lut);
+    std::array<uint8_t, 256 * 3> localPalette;
+    std::vector<uint8_t> localLut;
+    const auto* activePalette = &localPalette;
+    const auto* activeLut = &localLut;
+
+    if (reuseShared) {
+        activePalette = &m_sharedPalette;
+        activeLut = &m_sharedLut;
+    } else {
+        std::vector<uint32_t> hist(kHistSize, 0);
+        for (int y = y0; y <= y1; ++y) {
+            const auto* lc = reinterpret_cast<const QRgb*>(curr.constScanLine(y));
+            const auto* lp = hasPrev ? reinterpret_cast<const QRgb*>(prev.constScanLine(y)) : nullptr;
+            for (int x = x0; x <= x1; ++x) {
+                if (lp && rgbMaxDiff(lc[x], lp[x]) <= m_deltaTol)
+                    continue;
+                ++hist[size_t(quantHistIdx(lc[x]))];
+            }
+        }
+        buildPalette(hist.data(), usableColors, localPalette, localLut);
+        if (!m_hasSharedPalette) {
+            m_sharedPalette = localPalette;
+            m_sharedLut = localLut;
+            m_sharedPalBits = palBits;
+            m_hasSharedPalette = true;
+        }
+    }
 
     std::vector<uint8_t> indices(size_t(rw) * size_t(rh));
     for (int y = 0; y < rh; ++y) {
@@ -343,10 +400,10 @@ bool GifEncoder::writeImageBlock(const QImage& curr, const QImage& prev, int del
         uint8_t* dst = indices.data() + size_t(y) * size_t(rw);
         for (int x = 0; x < rw; ++x) {
             const QRgb px = lc[x0 + x];
-            if (lp && rgbMaxDiff(px, lp[x0 + x]) <= kDeltaTol) {
-                dst[x] = kTransparentIdx;
+            if (lp && rgbMaxDiff(px, lp[x0 + x]) <= m_deltaTol) {
+                dst[x] = transparentIdx;
             } else {
-                dst[x] = lut[size_t(histIndex((px >> 16) & 0xff, (px >> 8) & 0xff, px & 0xff))];
+                dst[x] = (*activeLut)[size_t(quantHistIdx(px))];
             }
         }
     }
@@ -358,35 +415,34 @@ bool GifEncoder::writeImageBlock(const QImage& curr, const QImage& prev, int del
         0x21, 0xF9, 0x04,
         gceFlags,
         uint8_t(delayCs & 0xff), uint8_t((delayCs >> 8) & 0xff),
-        kTransparentIdx,
+        transparentIdx,
         0x00
     };
     m_file.write(reinterpret_cast<const char*>(gce), sizeof(gce));
 
-    // Image Descriptor + 256 色局部调色板
+    // Image Descriptor + 动态大小局部调色板（32 / 64 / 128 / 256 色）
     const uint8_t imgSep = 0x2C;
     m_file.write(reinterpret_cast<const char*>(&imgSep), 1);
     writeU16(m_file, uint16_t(x0));
     writeU16(m_file, uint16_t(y0));
     writeU16(m_file, uint16_t(rw));
     writeU16(m_file, uint16_t(rh));
-    const uint8_t imgPacked = 0x87; // LCTF=1, Interlace=0, Sort=0, Size=7 (256 colors)
+    const uint8_t imgPacked = uint8_t(0x80 | (palBits - 1)); // LCTF=1, Interlace=0, Sort=0, Size=palBits-1
     m_file.write(reinterpret_cast<const char*>(&imgPacked), 1);
-    m_file.write(reinterpret_cast<const char*>(palette.data()), qint64(palette.size()));
+    m_file.write(reinterpret_cast<const char*>(activePalette->data()), qint64(palEntries * 3));
 
-    writeLzw(indices);
+    writeLzw(indices, palBits);
     return m_file.error() == QFile::NoError;
 }
 
-void GifEncoder::writeLzw(const std::vector<uint8_t>& indices)
+void GifEncoder::writeLzw(const std::vector<uint8_t>& indices, int minCodeSize)
 {
-    constexpr int kMinCodeSize = 8;
-    constexpr int kClearCode = 1 << kMinCodeSize; // 256
-    constexpr int kEoiCode = kClearCode + 1;      // 257
+    const int clearCode = 1 << minCodeSize;
+    const int eoiCode = clearCode + 1;
     constexpr int kMaxCode = 4096;
-    constexpr int kHashSize = 8192;               // 2 的幂，开放寻址哈希表
+    constexpr int kHashSize = 8192; // 2 的幂，开放寻址哈希表
 
-    const uint8_t minCodeByte = kMinCodeSize;
+    const uint8_t minCodeByte = uint8_t(minCodeSize);
     m_file.write(reinterpret_cast<const char*>(&minCodeByte), 1);
 
     uint8_t subBlock[256];
@@ -422,10 +478,10 @@ void GifEncoder::writeLzw(const std::vector<uint8_t>& indices)
         std::fill(hashKey.begin(), hashKey.end(), -1);
     };
 
-    int codeSize = kMinCodeSize + 1;
-    int nextCode = kEoiCode + 1;
+    int codeSize = minCodeSize + 1;
+    int nextCode = eoiCode + 1;
     resetTable();
-    emitCode(kClearCode, codeSize);
+    emitCode(clearCode, codeSize);
 
     if (!indices.empty()) {
         int prefix = indices[0];
@@ -450,10 +506,10 @@ void GifEncoder::writeLzw(const std::vector<uint8_t>& indices)
                     if (nextCode > (1 << codeSize) && codeSize < 12)
                         ++codeSize;
                 } else {
-                    emitCode(kClearCode, codeSize);
+                    emitCode(clearCode, codeSize);
                     resetTable();
-                    codeSize = kMinCodeSize + 1;
-                    nextCode = kEoiCode + 1;
+                    codeSize = minCodeSize + 1;
+                    nextCode = eoiCode + 1;
                 }
                 prefix = k;
             }
@@ -461,7 +517,7 @@ void GifEncoder::writeLzw(const std::vector<uint8_t>& indices)
         emitCode(prefix, codeSize);
     }
 
-    emitCode(kEoiCode, codeSize);
+    emitCode(eoiCode, codeSize);
     if (bitCount > 0) {
         subBlock[subLen++] = uint8_t(bitBuf & 0xff);
         bitBuf = 0;
