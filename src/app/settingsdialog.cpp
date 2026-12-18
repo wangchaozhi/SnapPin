@@ -116,9 +116,8 @@ QWidget* SettingsDialog::createGeneralPage(const QString& historyDir)
     appearanceForm->addRow(tr("图标配色："), m_iconPalette);
     m_language = new QComboBox(appearance);
     m_language->addItem(tr("跟随系统"), QStringLiteral("auto"));
-    m_language->addItem(QStringLiteral("简体中文"), QStringLiteral("zh"));
-    m_language->addItem(QStringLiteral("English"), QStringLiteral("en"));
-    m_language->addItem(QStringLiteral("日本語"), QStringLiteral("ja"));
+    for (const AppLanguage& lang : supportedLanguages())
+        m_language->addItem(lang.nativeName, lang.code);
     m_language->setCurrentIndex(qMax(0, m_language->findData(m_settings.language)));
     connect(m_language, &QComboBox::currentIndexChanged, this, [this] {
         const QString nextLang = m_language->currentData().toString();

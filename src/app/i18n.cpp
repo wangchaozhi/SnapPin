@@ -1,793 +1,105 @@
 #include "i18n.h"
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QHash>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
 #include <QPointer>
 #include <QTranslator>
 
 namespace {
 
-enum class UiLang { Zh, En, Ja };
-
-UiLang resolveLanguage(const QString& pref)
-{
-    auto parseTag = [](const QString& raw, UiLang& out) -> bool {
-        const QString s = raw.trimmed().toLower();
-        if (s.startsWith(QLatin1String("zh"))) {
-            out = UiLang::Zh;
-            return true;
-        }
-        if (s.startsWith(QLatin1String("ja"))) {
-            out = UiLang::Ja;
-            return true;
-        }
-        if (s.startsWith(QLatin1String("en"))) {
-            out = UiLang::En;
-            return true;
-        }
-        return false;
-    };
-
-    UiLang lang = UiLang::Zh;
-    if (parseTag(qEnvironmentVariable("SNAPPIN_LANG"), lang))
-        return lang;
-    if (!pref.isEmpty() && pref != QLatin1String("auto") && parseTag(pref, lang))
-        return lang;
-
-    // 跟随系统首选显示语言（uiLanguages）
-    const QStringList uiLangs = QLocale::system().uiLanguages();
-    if (!uiLangs.isEmpty()) {
-        const QString primary = uiLangs.first().trimmed().toLower();
-        if (primary.startsWith(QLatin1String("zh")))
-            return UiLang::Zh;
-        if (primary.startsWith(QLatin1String("ja")))
-            return UiLang::Ja;
-        return UiLang::En;
-    }
-    const QLocale::Language sys = QLocale::system().language();
-    if (sys == QLocale::Chinese)
-        return UiLang::Zh;
-    if (sys == QLocale::Japanese)
-        return UiLang::Ja;
-    return UiLang::En;
-}
-
-class DictTranslator final : public QTranslator {
+class JsonTranslator final : public QTranslator {
 public:
-    DictTranslator(const QHash<QByteArray, QString>* dict, QObject* parent)
+    explicit JsonTranslator(QObject* parent = nullptr)
         : QTranslator(parent)
-        , m_dict(dict)
     {
+    }
+
+    bool loadFromResource(const QString& langCode)
+    {
+        QFile f(QStringLiteral(":/i18n/%1.json").arg(langCode));
+        if (!f.open(QIODevice::ReadOnly))
+            return false;
+        QJsonParseError err{};
+        const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
+        if (err.error != QJsonParseError::NoError || !doc.isObject())
+            return false;
+        const QJsonObject obj = doc.object();
+        m_dict.clear();
+        m_dict.reserve(obj.size());
+        for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
+            if (it.value().isString())
+                m_dict.insert(it.key().toUtf8(), it.value().toString());
+        }
+        return !m_dict.isEmpty();
     }
 
     QString translate(const char* /*context*/, const char* sourceText, const char* /*disambiguation*/,
                       int /*n*/) const override
     {
-        if (!sourceText || !m_dict)
+        if (!sourceText)
             return {};
-        return m_dict->value(QByteArray(sourceText));
+        return m_dict.value(QByteArray(sourceText));
     }
 
-    bool isEmpty() const override { return false; }
+    bool isEmpty() const override { return m_dict.isEmpty(); }
 
 private:
-    const QHash<QByteArray, QString>* m_dict = nullptr;
+    QHash<QByteArray, QString> m_dict;
 };
 
-const QHash<QByteArray, QString>& englishDict()
+QString matchSupportedPrefix(const QString& raw)
 {
-    static const QHash<QByteArray, QString> kDict = {
-        // 托盘与主动作
-        {"截图", QStringLiteral("Capture")},
-        {"录屏", QStringLiteral("Record")},
-        {"截图识字", QStringLiteral("OCR")},
-        {"截图翻译", QStringLiteral("Translate")},
-        {"贴图", QStringLiteral("Pin")},
-        {"更多工具", QStringLiteral("Tools")},
-        {"贴图管理", QStringLiteral("Pins")},
-        {"隐藏 / 显示全部", QStringLiteral("Show / Hide All")},
-        {"关闭全部", QStringLiteral("Close All")},
-        {"恢复关闭的贴图", QStringLiteral("Restore Closed")},
-        {"切换鼠标穿透", QStringLiteral("Click-Through")},
-        {"截图历史", QStringLiteral("History")},
-        {"开机自启", QStringLiteral("Launch at Login")},
-        {"设置...", QStringLiteral("Settings...")},
-        {"检查更新", QStringLiteral("Check Updates")},
-        {"立即检查更新", QStringLiteral("Check Now")},
-        {"退出", QStringLiteral("Quit")},
-
-        // 工具栏与标注工具
-        {"矩形（Shift：正方形）", QStringLiteral("Rectangle (Shift: Square)")},
-        {"椭圆（Shift：圆）", QStringLiteral("Ellipse (Shift: Circle)")},
-        {"直线（Shift：45° 吸附）", QStringLiteral("Line (Shift: Snap 45°)")},
-        {"箭头（Shift：45° 吸附）", QStringLiteral("Arrow (Shift: Snap 45°)")},
-        {"画笔", QStringLiteral("Pen")},
-        {"荧光笔", QStringLiteral("Highlighter")},
-        {"马赛克（勾选填充可切换高斯模糊）", QStringLiteral("Mosaic (enable Fill for Gaussian Blur)")},
-        {"聚光灯：压暗周围，高亮突出重点区域", QStringLiteral("Spotlight: dim surroundings & highlight focus area")},
-        {"橡皮擦：擦掉标注，露出原图", QStringLiteral("Eraser: erase annotations")},
-        {"文字", QStringLiteral("Text")},
-        {"序号（拖动可拉出指示尾巴）", QStringLiteral("Step Number (drag to add callout tail)")},
-        {"颜色", QStringLiteral("Color")},
-        {"选择颜色", QStringLiteral("Pick Color")},
-        {"填充：实心图形 / 文字底色 / 马赛克高斯模糊",
-         QStringLiteral("Fill: solid shapes / text background / Gaussian blur mosaic")},
-        {"美化：导出时自动添加圆角、阴影与渐变背景 (Ctrl+B)",
-         QStringLiteral("Beautify: rounded corners, shadow & gradient background (Ctrl+B)")},
-        {"撤销 (Ctrl+Z)", QStringLiteral("Undo (Ctrl+Z)")},
-        {"重做 (Ctrl+Y)", QStringLiteral("Redo (Ctrl+Y)")},
-        {"长截图：滚动选区内容自动拼接 (Ctrl+L)", QStringLiteral("Scrolling Capture (Ctrl+L)")},
-        {"录屏：录制选区生成 MP4 视频或 GIF 动图 (Ctrl+G)", QStringLiteral("Record Region to MP4 / GIF (Ctrl+G)")},
-        {"识别文字 (Ctrl+R)", QStringLiteral("Recognize Text / OCR (Ctrl+R)")},
-        {"翻译：识别文字并把译文贴在原处 (Ctrl+E)", QStringLiteral("Translate Overlay (Ctrl+E)")},
-        {"贴图 (Ctrl+T)", QStringLiteral("Pin to Screen (Ctrl+T)")},
-        {"保存 (Ctrl+S)", QStringLiteral("Save (Ctrl+S)")},
-        {"复制到剪贴板 (Ctrl+C / 双击 / 回车)，Esc 取消",
-         QStringLiteral("Copy to Clipboard (Ctrl+C / Double-Click / Enter), Esc to cancel")},
-        {"Shift 切换格式 · C 复制", QStringLiteral("Shift: Format · C: Copy")},
-
-        // 录屏控制条
-        {"录屏", QStringLiteral("Screen Recording")},
-        {"● 开始录制", QStringLiteral("● Record")},
-        {"暂停", QStringLiteral("Pause")},
-        {"继续", QStringLiteral("Resume")},
-        {"■ 完成", QStringLiteral("■ Stop")},
-        {"取消 (Esc)", QStringLiteral("Cancel (Esc)")},
-        {"放弃录制 (Esc)", QStringLiteral("Discard (Esc)")},
-        {"高清", QStringLiteral("High")},
-        {"标准", QStringLiteral("Standard")},
-        {"小体积", QStringLiteral("Compact")},
-        {"鼠标 开", QStringLiteral("Cursor On")},
-        {"鼠标 关", QStringLiteral("Cursor Off")},
-        {"3s 倒计时", QStringLiteral("3s Timer")},
-        {"无倒计时", QStringLiteral("No Timer")},
-        {"正在生成文件…", QStringLiteral("Exporting…")},
-        {"正在保存 MP4 视频…", QStringLiteral("Saving MP4 video…")},
-        {"正在生成 GIF 动图…", QStringLiteral("Encoding GIF…")},
-        {"已保存并复制", QStringLiteral("Saved & Copied")},
-        {"✓ 已保存并复制 (%1)", QStringLiteral("✓ Saved & Copied (%1)")},
-        {"打开", QStringLiteral("Open")},
-        {"显示文件", QStringLiteral("Reveal")},
-        {"另存为", QStringLiteral("Save As")},
-        {"导出失败", QStringLiteral("Export failed")},
-        {"导出失败：%1", QStringLiteral("Export failed: %1")},
-        {"点击切换帧率", QStringLiteral("Click to switch FPS")},
-        {"开启或关闭录制鼠标指针", QStringLiteral("Toggle mouse cursor in recording")},
-        {"开启或关闭 3 秒录制倒计时", QStringLiteral("Toggle 3-second countdown")},
-
-        // 长截图
-        {"长截图", QStringLiteral("Scrolling Capture")},
-        {"在选区内上下滚动，自动拼接", QStringLiteral("Scroll inside region to stitch")},
-        {"复制完成", QStringLiteral("Copy & Finish")},
-        {"贴图", QStringLiteral("Pin")},
-        {"保存", QStringLiteral("Save")},
-        {"确定", QStringLiteral("OK")},
-        {"取消", QStringLiteral("Cancel")},
-        {"未能接上，请往回滚一点", QStringLiteral("Alignment lost — scroll back slightly")},
-        {"已达到最大高度", QStringLiteral("Maximum height reached")},
-        {"去授权", QStringLiteral("Grant Permission")},
-        {"选区跨越多块屏幕，已自动贴合当前主选区所在屏幕",
-         QStringLiteral("Selection spans multiple displays; snapped to primary display of region")},
-
-        // 贴图右键菜单
-        {"复制\tCtrl+C", QStringLiteral("Copy\tCtrl+C")},
-        {"另存为...\tCtrl+S", QStringLiteral("Save As...\tCtrl+S")},
-        {"原始大小\t0", QStringLiteral("Original Size\t0")},
-        {"旋转 / 翻转", QStringLiteral("Rotate / Flip")},
-        {"向左旋转\t1", QStringLiteral("Rotate Left\t1")},
-        {"向右旋转\t2", QStringLiteral("Rotate Right\t2")},
-        {"水平翻转\t3", QStringLiteral("Flip Horizontal\t3")},
-        {"垂直翻转\t4", QStringLiteral("Flip Vertical\t4")},
-        {"关闭\tEsc", QStringLiteral("Close\tEsc")},
-        {"关闭", QStringLiteral("Close")},
-        {"关闭（Esc）", QStringLiteral("Close (Esc)")},
-        {"不透明度 %1%", QStringLiteral("Opacity %1%")},
-
-        // OCR 与翻译窗口
-        {"复制", QStringLiteral("Copy")},
-        {"复制全部", QStringLiteral("Copy All")},
-        {"复制译文", QStringLiteral("Copy Translation")},
-        {"已复制", QStringLiteral("Copied")},
-        {"原文", QStringLiteral("Original")},
-        {"显示原文", QStringLiteral("Show Original")},
-        {"显示译文", QStringLiteral("Show Translation")},
-        {"查找", QStringLiteral("Find")},
-        {"替换", QStringLiteral("Replace")},
-        {"替换为", QStringLiteral("Replace with")},
-        {"全部替换", QStringLiteral("Replace All")},
-        {"区分大小写", QStringLiteral("Case Sensitive")},
-        {"无结果", QStringLiteral("No matches")},
-        {"正在识别文字…", QStringLiteral("Recognizing text…")},
-        {"正在翻译…", QStringLiteral("Translating…")},
-        {"没有识别到文字", QStringLiteral("No text recognized")},
-        {"文字识别失败：%1", QStringLiteral("OCR failed: %1")},
-
-        // 截图历史与设置
-        {"截图历史 - SnapPin", QStringLiteral("Capture History - SnapPin")},
-        {"打开历史文件夹", QStringLiteral("Open History Folder")},
-        {"打开文件夹", QStringLiteral("Open Folder")},
-        {"清空历史", QStringLiteral("Clear History")},
-        {"删除", QStringLiteral("Delete")},
-        {"删除全部截图历史？", QStringLiteral("Delete all capture history?")},
-        {"常规", QStringLiteral("General")},
-        {"快捷键", QStringLiteral("Shortcuts")},
-        {"外观", QStringLiteral("Appearance")},
-        {"语言：", QStringLiteral("Language:")},
-        {"跟随系统", QStringLiteral("Follow System")},
-        {"启动", QStringLiteral("Startup")},
-        {"开机时自动启动", QStringLiteral("Launch at login")},
-        {"自动检查更新（当前版本 %1）", QStringLiteral("Automatically check for updates (current %1)")},
-        {"截图时包含鼠标指针", QStringLiteral("Include mouse cursor in screenshots")},
-        {"截屏方式：", QStringLiteral("Capture backend:")},
-        {"图标配色：", QStringLiteral("Icon palette:")},
-        {"保存每次截图到历史", QStringLiteral("Save every capture to history")},
-        {"最多保留：", QStringLiteral("Keep at most:")},
-        {" 张", QStringLiteral(" items")},
-        {"文件名：", QStringLiteral("Filename:")},
-        {"默认格式：", QStringLiteral("Default format:")},
-        {"JPG 质量：", QStringLiteral("JPG quality:")},
-        {"快速保存到：", QStringLiteral("Quick-save to:")},
-        {"快速保存目录", QStringLiteral("Quick-save Directory")},
-        {"浏览…", QStringLiteral("Browse…")},
-        {"清空", QStringLiteral("Clear")},
-        {"刷新", QStringLiteral("Refresh")},
-        {"服务：", QStringLiteral("Provider:")},
-        {"接口地址：", QStringLiteral("Endpoint URL:")},
-        {"模型：", QStringLiteral("Model:")},
-        {"API Key：", QStringLiteral("API Key:")},
-
-        // 自动更新
-        {"检查更新", QStringLiteral("Check for Updates")},
-        {"发现新版本", QStringLiteral("Update Available")},
-        {"立即更新", QStringLiteral("Update Now")},
-        {"稍后", QStringLiteral("Later")},
-        {"打开发布页", QStringLiteral("Open Release Page")},
-        {"当前已是最新版本（%1）", QStringLiteral("You are up to date (%1)")},
-        {"当前版本 %1", QStringLiteral("Current version %1")},
-        {"正在下载 SnapPin %1", QStringLiteral("Downloading SnapPin %1")},
-        {"正在连接服务器…", QStringLiteral("Connecting…")},
-        {"检查更新失败", QStringLiteral("Update check failed")},
-        {"更新失败", QStringLiteral("Update failed")},
-        {"SnapPin 已更新", QStringLiteral("SnapPin Updated")},
-        {"SnapPin 更新", QStringLiteral("SnapPin Update")},
-        {"保存失败", QStringLiteral("Save Failed")},
-        {"另存为...", QStringLiteral("Save As...")},
-
-        // 完整补全：文件对话框、托盘提示、快捷键、设置页、OCR、翻译、更新、色板与贴图菜单
-        {"$ 与 $ 之间按日期时间格式替换：yyyy 年、MM 月、dd 日、HH 时、mm 分、ss 秒、zzz 毫秒",
-         QStringLiteral("Text between $ and $ is formatted as date/time: yyyy, MM, dd, HH, mm, ss, zzz")},
-        {"%1 查找，%2 替换", QStringLiteral("%1 Find, %2 Replace")},
-        {"BMP 图片 (*.bmp)", QStringLiteral("BMP Image (*.bmp)")},
-        {"GDI（兼容性最好）", QStringLiteral("GDI (Best compatibility)")},
-        {"GIF 动图 (*.gif)", QStringLiteral("GIF Animation (*.gif)")},
-        {"JPEG 图片 (*.jpg *.jpeg)", QStringLiteral("JPEG Image (*.jpg *.jpeg)")},
-        {"MP4 视频 (*.mp4)", QStringLiteral("MP4 Video (*.mp4)")},
-        {"PNG 图片 (*.png)", QStringLiteral("PNG Image (*.png)")},
-        {"SnapPin %1\n单击或按 %2 截图，中键贴剪贴板",
-         QStringLiteral("SnapPin %1\nClick or press %2 to capture, middle-click to pin clipboard")},
-        {"Wayland 桌面不允许程序注册全局快捷键。\n请在系统设置的键盘快捷键里添加自定义快捷键，命令填写：\n%1 capture",
-         QStringLiteral("Wayland does not allow apps to register global hotkeys.\nAdd a custom shortcut in System Settings with command:\n%1 capture")},
-        {"macOS 系统翻译", QStringLiteral("macOS System Translation")},
-        {"macOS 系统翻译（本机离线）", QStringLiteral("macOS System Translation (Offline)")},
-        {"macOS 系统翻译（需要 macOS 26）", QStringLiteral("macOS System Translation (Requires macOS 26)")},
-        {"上一个（Shift+回车）", QStringLiteral("Previous (Shift+Enter)")},
-        {"下一个（回车）", QStringLiteral("Next (Enter)")},
-        {"下载完成后将自动安装并重启 SnapPin。",
-         QStringLiteral("SnapPin will automatically install and restart once download completes.")},
-        {"下载翻译语言包 - SnapPin", QStringLiteral("Download Translation Pack - SnapPin")},
-        {"下载翻译语言包失败：%1", QStringLiteral("Failed to download translation pack: %1")},
-        {"不支持全局快捷键", QStringLiteral("Global Hotkeys Unsupported")},
-        {"中国传统色", QStringLiteral("Traditional Chinese")},
-        {"中文 ↔ 英文", QStringLiteral("Chinese ↔ English")},
-        {"从托盘菜单“切换贴图的鼠标穿透”恢复", QStringLiteral("restore via tray menu \"Click-Through\"")},
-        {"从接口自动获取最新可用模型列表", QStringLiteral("Fetch available models from endpoint")},
-        {"以下快捷键可能已被其他程序占用：\n%1", QStringLiteral("The following hotkeys may be in use by other apps:\n%1")},
-        {"保存图片", QStringLiteral("Save Image")},
-        {"全部", QStringLiteral("All")},
-        {"关闭所有贴图", QStringLiteral("Close All Pins")},
-        {"写入安装包失败，磁盘空间可能不足", QStringLiteral("Failed to write installer package; disk may be full")},
-        {"剪贴板中没有图片或文字", QStringLiteral("No image or text in clipboard")},
-        {"压缩档位：小体积（最小文件体积，适合飞书/微信直接发送；点击切换）",
-         QStringLiteral("Compression: Compact (smallest file size for chat/docs; click to switch)")},
-        {"压缩档位：标准（画质与体积均衡；点击切换）",
-         QStringLiteral("Compression: Standard (balanced quality & size; click to switch)")},
-        {"压缩档位：高清（原分辨率 / 高码率，体积较大；点击切换）",
-         QStringLiteral("Compression: High (native resolution & high bitrate; click to switch)")},
-        {"可以直接修改，选中部分按 Ctrl+C 复制，或点“复制全部”；",
-         QStringLiteral("Editable directly: select & press Ctrl+C, or click \"Copy All\";")},
-        {"同意并翻译", QStringLiteral("Agree & Translate")},
-        {"咖啡奶茶", QStringLiteral("Milk Tea")},
-        {"在线翻译 - SnapPin", QStringLiteral("Online Translation - SnapPin")},
-        {"大模型 %1", QStringLiteral("LLM %1")},
-        {"大模型 API", QStringLiteral("LLM API")},
-        {"大模型 API（OpenAI / Gemini）", QStringLiteral("LLM API (OpenAI / Gemini)")},
-        {"字号 %1", QStringLiteral("Font size %1")},
-        {"安装包校验失败（SHA-256 不一致），已放弃安装",
-         QStringLiteral("Package verification failed (SHA-256 mismatch); update aborted")},
-        {"完成并复制到剪贴板", QStringLiteral("Finish and copy to clipboard")},
-        {"宝石", QStringLiteral("Gemstone")},
-        {"已保存", QStringLiteral("Saved")},
-        {"已取消所有贴图的鼠标穿透", QStringLiteral("Cleared click-through on all pins")},
-        {"已取消：没有同意把文字发送到 %1", QStringLiteral("Cancelled: permission to send text to %1 was declined")},
-        {"已替换 %1 处", QStringLiteral("Replaced %1 occurrence(s)")},
-        {"已获取 %1 个可用模型，点击可重新刷新", QStringLiteral("Fetched %1 models; click to refresh")},
-        {"当前安装位置不支持自动替换，将打开发布页手动下载。",
-         QStringLiteral("Current install path is read-only; opening release page for manual download.")},
-        {"当前系统未检测到 ffmpeg，暂仅支持 GIF", QStringLiteral("ffmpeg not found; only GIF is available")},
-        {"忘掉已经同意过的在线服务，下次翻译时重新询问",
-         QStringLiteral("Forget previously approved online services and ask again next time")},
-        {"快捷键注册失败", QStringLiteral("Hotkey Registration Failed")},
-        {"截图和贴图的文字识别始终在本机完成。使用在线翻译服务时，识别出的文字（不含图片）会发送到上面填写的接口地址；第一次发送到某个服务器之前会先询问你。macOS 系统翻译和本机 Ollama 不会把文字发出本机。",
-         QStringLiteral("OCR always runs locally. Online translation sends recognized text (never images) to the configured endpoint and asks for consent on first use. macOS System Translation and local Ollama stay fully offline.")},
-        {"截图时包含鼠标指针（当前平台暂不支持）",
-         QStringLiteral("Include mouse cursor in screenshots (not supported on this platform)")},
-        {"截图本身不会上传，只发送文字。文字可能包含你屏幕上的隐私信息，该服务会怎样保存和使用这些内容，取决于它的隐私政策。\n\n不想让文字离开本机，可以在“设置 → 翻译”里改用本机的翻译引擎。",
-         QStringLiteral("Only recognized text is sent (never the image). Text may contain private information governed by the provider's privacy policy.\n\nTo keep text offline, switch to a local engine in Settings → Translation.")},
-        {"托盘和窗口图标的配色；程序文件本身的图标固定为默认配色",
-         QStringLiteral("Palette for tray and window icons; the app bundle icon uses the default palette")},
-        {"把光标移到贴图上再按，可以切换它的鼠标穿透",
-         QStringLiteral("Hover over a pin and press again to toggle its click-through")},
-        {"把光标移到贴图上按 %1 恢复", QStringLiteral("hover over the pin and press %1 to restore")},
-        {"接口地址无效", QStringLiteral("Invalid Endpoint URL")},
-        {"无法保存安装包", QStringLiteral("Failed to Save Package")},
-        {"无法修改开机自启设置", QStringLiteral("Failed to update launch-at-login setting")},
-        {"无法写入临时文件：%1", QStringLiteral("Failed to write temporary file: %1")},
-        {"无法写入安装脚本", QStringLiteral("Failed to write updater script")},
-        {"无法写入快速保存目录：\n%1", QStringLiteral("Cannot write to quick-save directory:\n%1")},
-        {"无法写入文件：\n%1", QStringLiteral("Cannot write file:\n%1")},
-        {"无法创建临时更新目录", QStringLiteral("Failed to create temporary update directory")},
-        {"无法加载文字识别模型：%1", QStringLiteral("Failed to load OCR model: %1")},
-        {"无法启动安装程序", QStringLiteral("Failed to launch installer")},
-        {"无法将 API Key 写入%1。", QStringLiteral("Failed to save API Key to %1.")},
-        {"无法获取模型列表：\n%1", QStringLiteral("Failed to fetch model list:\n%1")},
-        {"日落橙紫", QStringLiteral("Sunset")},
-        {"显示", QStringLiteral("Show")},
-        {"更多颜色…", QStringLiteral("More Colors…")},
-        {"替换当前（回车）", QStringLiteral("Replace Current (Enter)")},
-        {"未开启“辅助功能”权限\n快速滚动可能接不上",
-         QStringLiteral("Accessibility permission not granted\nFast scrolling may lose alignment")},
-        {"未获取到可用模型", QStringLiteral("No models returned")},
-        {"本地配置文件（仅当前用户可读）", QStringLiteral("local config file (current user only)")},
-        {"本机 Ollama（离线）", QStringLiteral("Local Ollama (Offline)")},
-        {"本机服务（如 Ollama）可以不填", QStringLiteral("Optional for local services (e.g. Ollama)")},
-        {"森林", QStringLiteral("Forest")},
-        {"正在用 %1 翻译（本机离线）…", QStringLiteral("Translating offline with %1…")},
-        {"正在用 %1 翻译，文字会发送到 %2…", QStringLiteral("Translating with %1 (sending text to %2)…")},
-        {"正在翻译…（双击取消）", QStringLiteral("Translating… (double-click to cancel)")},
-        {"正在翻译（%1）… 双击取消", QStringLiteral("Translating (%1)… double-click to cancel")},
-        {"正在跟上滚动 · 剩余 %1 格", QStringLiteral("Catching up scroll · %1 step(s) left")},
-        {"正在跟上滚动…", QStringLiteral("Catching up scroll…")},
-        {"每个服务商的 API Key 独立保存在%1，切换服务时自动切换。",
-         QStringLiteral("Each provider's API Key is stored separately in %1 and switches automatically.")},
-        {"没有下载翻译语言包", QStringLiteral("Translation language pack not downloaded")},
-        {"没有可恢复的贴图", QStringLiteral("No closed pins to restore")},
-        {"没有可用的翻译引擎", QStringLiteral("No translation engine available")},
-        {"海盐蓝绿", QStringLiteral("Sea Salt")},
-        {"点击输入框后按下新的组合键；清空表示不使用快捷键。",
-         QStringLiteral("Click a field and press a new key combination; clear to disable.")},
-        {"用 %1 翻译（%2）", QStringLiteral("Translate with %1 (%2)")},
-        {"示例：%1.%2", QStringLiteral("Example: %1.%2")},
-        {"系统翻译需要先下载 %1 → %2 的语言包（由 Apple 提供，下载后完全在本机离线翻译）。\n\n现在下载吗？也可以在“系统设置 → 通用 → 语言与地区 → 翻译语言”里管理。",
-         QStringLiteral("System Translation requires downloading the %1 → %2 language pack from Apple (runs completely offline afterward).\n\nDownload now? You can also manage packs in System Settings → General → Language & Region → Translation Languages.")},
-        {"编辑标注\t空格", QStringLiteral("Edit Annotations\tSpace")},
-        {"缩放 %1%", QStringLiteral("Zoom %1%")},
-        {"缩略图\tShift+双击", QStringLiteral("Thumbnail\tShift+Double-Click")},
-        {"翻译", QStringLiteral("Translation")},
-        {"翻译\tT", QStringLiteral("Translate\tT")},
-        {"翻译内容被模型安全策略拦截", QStringLiteral("Translation blocked by model safety policy")},
-        {"翻译失败：%1", QStringLiteral("Translation failed: %1")},
-        {"翻译引擎：", QStringLiteral("Engine:")},
-        {"翻译成", QStringLiteral("Translate to")},
-        {"翻译时，从截图里识别出的文字会发送到 %1（%2）。",
-         QStringLiteral("Recognized text from your capture will be sent to %1 (%2).")},
-        {"翻译服务的接口地址无效（需要以 http:// 或 https:// 开头），请在“设置 → 翻译”里检查",
-         QStringLiteral("Invalid endpoint URL (must start with http:// or https://). Check Settings → Translation.")},
-        {"翻译服务返回的内容无法解析", QStringLiteral("Unable to parse translation response")},
-        {"翻译结果过长被截断，请缩小截图范围后重试",
-         QStringLiteral("Translation truncated due to length; try a smaller region")},
-        {"翻译设置已更改，请重试", QStringLiteral("Translation settings changed; please retry")},
-        {"翻译语言包没有下载完成", QStringLiteral("Translation language pack download incomplete")},
-        {"自动安装没有完成，请到发布页手动下载。\n%1",
-         QStringLiteral("Auto-install did not complete. Please download manually from Releases.\n%1")},
-        {"自动（DXGI 优先，失败时用 GDI）", QStringLiteral("Auto (DXGI first, fallback to GDI)")},
-        {"自定义", QStringLiteral("Custom")},
-        {"获取中…", QStringLiteral("Fetching…")},
-        {"获取模型列表", QStringLiteral("Fetch Models")},
-        {"获取模型列表失败：%1", QStringLiteral("Failed to fetch models: %1")},
-        {"葡萄柚", QStringLiteral("Grapefruit")},
-        {"蓝调橙", QStringLiteral("Blue Orange")},
-        {"设置", QStringLiteral("Settings")},
-        {"设置 - SnapPin", QStringLiteral("Settings - SnapPin")},
-        {"识别文字", QStringLiteral("Recognize Text")},
-        {"识别文字 - SnapPin", QStringLiteral("OCR - SnapPin")},
-        {"识别文字\tR", QStringLiteral("OCR\tR")},
-        {"译文", QStringLiteral("Translation")},
-        {"译文由 %1 提供，原文已发送到 %2", QStringLiteral("Translated by %1 (source text sent to %2)")},
-        {"译文由 %1 提供，在本机完成，文字没有发出本机",
-         QStringLiteral("Translated locally by %1 (no data left this device)")},
-        {"请先填写 API Key", QStringLiteral("Please enter an API Key first")},
-        {"请求超时（%1 秒未响应），请检查网络或代理设置",
-         QStringLiteral("Request timed out (%1s); please check network or proxy settings")},
-        {"贴图已开启鼠标穿透，%1", QStringLiteral("Click-through enabled on pin; %1")},
-        {"赛博霓虹", QStringLiteral("Cyber Neon")},
-        {"跳过此版本", QStringLiteral("Skip This Version")},
-        {"还没有填写翻译服务的 API Key，请在“设置 → 翻译”里填写",
-         QStringLiteral("API Key is missing; please configure it in Settings → Translation")},
-        {"透明度", QStringLiteral("Opacity")},
-        {"通义千问", QStringLiteral("Qwen")},
-        {"重新翻译", QStringLiteral("Retranslate")},
-        {"重新询问是否发送", QStringLiteral("Ask Again Before Sending")},
-        {"隐私", QStringLiteral("Privacy")},
-        {"隐藏", QStringLiteral("Hide")},
-        {"马卡龙", QStringLiteral("Macaron")},
-        {"马卡龙浅色", QStringLiteral("Macaron Light")},
-        {"鲜艳", QStringLiteral("Vibrant")},
-        {"鼠标穿透", QStringLiteral("Click-Through")},
-    };
-    return kDict;
-}
-
-const QHash<QByteArray, QString>& japaneseDict()
-{
-    static const QHash<QByteArray, QString> kDict = {
-        // トレイ・メインアクション
-        {"截图", QStringLiteral("キャプチャ")},
-        {"录屏", QStringLiteral("画面録画")},
-        {"截图识字", QStringLiteral("OCR")},
-        {"截图翻译", QStringLiteral("翻訳")},
-        {"贴图", QStringLiteral("ピン留め")},
-        {"更多工具", QStringLiteral("ツール")},
-        {"贴图管理", QStringLiteral("ピン管理")},
-        {"隐藏 / 显示全部", QStringLiteral("すべて表示 / 非表示")},
-        {"关闭全部", QStringLiteral("すべて閉じる")},
-        {"恢复关闭的贴图", QStringLiteral("閉じたピンを復元")},
-        {"切换鼠标穿透", QStringLiteral("クリックスルー")},
-        {"截图历史", QStringLiteral("履歴")},
-        {"开机自启", QStringLiteral("ログイン時に起動")},
-        {"设置...", QStringLiteral("設定...")},
-        {"检查更新", QStringLiteral("アップデート確認")},
-        {"立即检查更新", QStringLiteral("今すぐ確認")},
-        {"退出", QStringLiteral("終了")},
-
-        // ツールバー・注釈ツール
-        {"矩形（Shift：正方形）", QStringLiteral("四角形 (Shift: 正方形)")},
-        {"椭圆（Shift：圆）", QStringLiteral("楕円 (Shift: 正円)")},
-        {"直线（Shift：45° 吸附）", QStringLiteral("直線 (Shift: 45° スナップ)")},
-        {"箭头（Shift：45° 吸附）", QStringLiteral("矢印 (Shift: 45° スナップ)")},
-        {"画笔", QStringLiteral("ペン")},
-        {"荧光笔", QStringLiteral("マーカー")},
-        {"马赛克（勾选填充可切换高斯模糊）", QStringLiteral("モザイク（塗りつぶしONでガウスぼかし）")},
-        {"聚光灯：压暗周围，高亮突出重点区域", QStringLiteral("スポットライト：周囲を暗くして注目領域を強調")},
-        {"橡皮擦：擦掉标注，露出原图", QStringLiteral("消しゴム：注釈を消去")},
-        {"文字", QStringLiteral("テキスト")},
-        {"序号（拖动可拉出指示尾巴）", QStringLiteral("番号スタンプ（ドラッグで引き出し線を追加）")},
-        {"颜色", QStringLiteral("色")},
-        {"选择颜色", QStringLiteral("色を選択")},
-        {"填充：实心图形 / 文字底色 / 马赛克高斯模糊",
-         QStringLiteral("塗りつぶし：図形塗りつぶし / 文字背景 / ガウスぼかし")},
-        {"美化：导出时自动添加圆角、阴影与渐变背景 (Ctrl+B)",
-         QStringLiteral("ビューティファイ：角丸・影・グラデーション背景を追加 (Ctrl+B)")},
-        {"撤销 (Ctrl+Z)", QStringLiteral("元に戻す (Ctrl+Z)")},
-        {"重做 (Ctrl+Y)", QStringLiteral("やり直す (Ctrl+Y)")},
-        {"长截图：滚动选区内容自动拼接 (Ctrl+L)", QStringLiteral("スクロールキャプチャ (Ctrl+L)")},
-        {"录屏：录制选区生成 MP4 视频或 GIF 动图 (Ctrl+G)", QStringLiteral("選択範囲を MP4 / GIF で録画 (Ctrl+G)")},
-        {"识别文字 (Ctrl+R)", QStringLiteral("テキスト認識 / OCR (Ctrl+R)")},
-        {"翻译：识别文字并把译文贴在原处 (Ctrl+E)", QStringLiteral("翻訳オーバーレイ (Ctrl+E)")},
-        {"贴图 (Ctrl+T)", QStringLiteral("画面にピン留め (Ctrl+T)")},
-        {"保存 (Ctrl+S)", QStringLiteral("保存 (Ctrl+S)")},
-        {"复制到剪贴板 (Ctrl+C / 双击 / 回车)，Esc 取消",
-         QStringLiteral("クリップボードにコピー (Ctrl+C / ダブルクリック / Enter)、Esc でキャンセル")},
-        {"Shift 切换格式 · C 复制", QStringLiteral("Shift: 形式切替 · C: コピー")},
-
-        // 録画コントロールバー
-        {"录屏", QStringLiteral("画面録画")},
-        {"● 开始录制", QStringLiteral("● 録画開始")},
-        {"暂停", QStringLiteral("一時停止")},
-        {"继续", QStringLiteral("再開")},
-        {"■ 完成", QStringLiteral("■ 停止")},
-        {"取消 (Esc)", QStringLiteral("キャンセル (Esc)")},
-        {"放弃录制 (Esc)", QStringLiteral("録画を破棄 (Esc)")},
-        {"高清", QStringLiteral("高画質")},
-        {"标准", QStringLiteral("標準")},
-        {"小体积", QStringLiteral("軽量")},
-        {"鼠标 开", QStringLiteral("カーソル ON")},
-        {"鼠标 关", QStringLiteral("カーソル OFF")},
-        {"3s 倒计时", QStringLiteral("3秒タイマー")},
-        {"无倒计时", QStringLiteral("タイマーなし")},
-        {"正在生成文件…", QStringLiteral("書き出し中…")},
-        {"正在保存 MP4 视频…", QStringLiteral("MP4 を保存中…")},
-        {"正在生成 GIF 动图…", QStringLiteral("GIF を生成中…")},
-        {"已保存并复制", QStringLiteral("保存してコピーしました")},
-        {"✓ 已保存并复制 (%1)", QStringLiteral("✓ 保存＆コピー完了 (%1)")},
-        {"打开", QStringLiteral("開く")},
-        {"显示文件", QStringLiteral("場所を表示")},
-        {"另存为", QStringLiteral("別名で保存")},
-        {"导出失败", QStringLiteral("書き出しに失敗しました")},
-        {"导出失败：%1", QStringLiteral("書き出し失敗：%1")},
-        {"点击切换帧率", QStringLiteral("クリックでフレームレートを切替")},
-        {"开启或关闭录制鼠标指针", QStringLiteral("マウスカーソル録画の ON/OFF")},
-        {"开启或关闭 3 秒录制倒计时", QStringLiteral("3秒カウントダウンの ON/OFF")},
-
-        // スクロールキャプチャ
-        {"长截图", QStringLiteral("スクロールキャプチャ")},
-        {"在选区内上下滚动，自动拼接", QStringLiteral("選択範囲内でスクロールして自動結合")},
-        {"复制完成", QStringLiteral("コピーして完了")},
-        {"贴图", QStringLiteral("ピン留め")},
-        {"保存", QStringLiteral("保存")},
-        {"确定", QStringLiteral("OK")},
-        {"取消", QStringLiteral("キャンセル")},
-        {"未能接上，请往回滚一点", QStringLiteral("位置合わせに失敗しました。少し戻してください")},
-        {"已达到最大高度", QStringLiteral("最大高さに達しました")},
-        {"去授权", QStringLiteral("権限を許可")},
-        {"选区跨越多块屏幕，已自动贴合当前主选区所在屏幕",
-         QStringLiteral("複数ディスプレイにまたがるため、メイン選択画面に合わせて調整しました")},
-
-        // ピン右クリックメニュー
-        {"复制\tCtrl+C", QStringLiteral("コピー\tCtrl+C")},
-        {"另存为...\tCtrl+S", QStringLiteral("別名で保存...\tCtrl+S")},
-        {"原始大小\t0", QStringLiteral("元のサイズ\t0")},
-        {"旋转 / 翻转", QStringLiteral("回転 / 反転")},
-        {"向左旋转\t1", QStringLiteral("左に回転\t1")},
-        {"向右旋转\t2", QStringLiteral("右に回転\t2")},
-        {"水平翻转\t3", QStringLiteral("左右反転\t3")},
-        {"垂直翻转\t4", QStringLiteral("上下反転\t4")},
-        {"关闭\tEsc", QStringLiteral("閉じる\tEsc")},
-        {"关闭", QStringLiteral("閉じる")},
-        {"关闭（Esc）", QStringLiteral("閉じる (Esc)")},
-        {"不透明度 %1%", QStringLiteral("不透明度 %1%")},
-
-        // OCR・翻訳
-        {"复制", QStringLiteral("コピー")},
-        {"复制全部", QStringLiteral("すべてコピー")},
-        {"复制译文", QStringLiteral("訳文をコピー")},
-        {"已复制", QStringLiteral("コピーしました")},
-        {"原文", QStringLiteral("原文")},
-        {"显示原文", QStringLiteral("原文を表示")},
-        {"显示译文", QStringLiteral("訳文を表示")},
-        {"查找", QStringLiteral("検索")},
-        {"替换", QStringLiteral("置換")},
-        {"替换为", QStringLiteral("置換後の文字列")},
-        {"全部替换", QStringLiteral("すべて置換")},
-        {"区分大小写", QStringLiteral("大文字/小文字を区別")},
-        {"无结果", QStringLiteral("一致なし")},
-        {"正在识别文字…", QStringLiteral("文字認識中…")},
-        {"正在翻译…", QStringLiteral("翻訳中…")},
-        {"没有识别到文字", QStringLiteral("テキストが認識されませんでした")},
-        {"文字识别失败：%1", QStringLiteral("OCR 失敗：%1")},
-
-        // 履歴・設定
-        {"截图历史 - SnapPin", QStringLiteral("キャプチャ履歴 - SnapPin")},
-        {"打开历史文件夹", QStringLiteral("履歴フォルダを開く")},
-        {"打开文件夹", QStringLiteral("フォルダを開く")},
-        {"清空历史", QStringLiteral("履歴を消去")},
-        {"删除", QStringLiteral("削除")},
-        {"删除全部截图历史？", QStringLiteral("すべてのキャプチャ履歴を削除しますか？")},
-        {"常规", QStringLiteral("一般")},
-        {"快捷键", QStringLiteral("ショートカット")},
-        {"外观", QStringLiteral("外観")},
-        {"语言：", QStringLiteral("言語：")},
-        {"跟随系统", QStringLiteral("システムに従う")},
-        {"启动", QStringLiteral("起動")},
-        {"开机时自动启动", QStringLiteral("ログイン時に自動起動")},
-        {"自动检查更新（当前版本 %1）", QStringLiteral("アップデートを自動確認（現在 %1）")},
-        {"截图时包含鼠标指针", QStringLiteral("スクリーンショットにカーソルを含める")},
-        {"截屏方式：", QStringLiteral("キャプチャ方式：")},
-        {"图标配色：", QStringLiteral("アイコン配色：")},
-        {"保存每次截图到历史", QStringLiteral("すべてのキャプチャを履歴に保存")},
-        {"最多保留：", QStringLiteral("最大保存数：")},
-        {" 张", QStringLiteral(" 件")},
-        {"文件名：", QStringLiteral("ファイル名：")},
-        {"默认格式：", QStringLiteral("既定の形式：")},
-        {"JPG 质量：", QStringLiteral("JPG 品質：")},
-        {"快速保存到：", QStringLiteral("クイック保存先：")},
-        {"快速保存目录", QStringLiteral("クイック保存フォルダ")},
-        {"浏览…", QStringLiteral("参照…")},
-        {"清空", QStringLiteral("クリア")},
-        {"刷新", QStringLiteral("更新")},
-        {"服务：", QStringLiteral("プロバイダー：")},
-        {"接口地址：", QStringLiteral("エンドポイント URL：")},
-        {"模型：", QStringLiteral("モデル：")},
-        {"API Key：", QStringLiteral("API キー：")},
-
-        // アップデート
-        {"检查更新", QStringLiteral("アップデート確認")},
-        {"立即检查更新", QStringLiteral("今すぐ確認")},
-        {"发现新版本", QStringLiteral("新しいバージョンが利用可能です")},
-        {"立即更新", QStringLiteral("今すぐ更新")},
-        {"稍后", QStringLiteral("後で")},
-        {"打开发布页", QStringLiteral("リリースページを開く")},
-        {"当前已是最新版本（%1）", QStringLiteral("最新バージョンです（%1）")},
-        {"当前版本 %1", QStringLiteral("現在のバージョン %1")},
-        {"正在下载 SnapPin %1", QStringLiteral("SnapPin %1 をダウンロード中")},
-        {"正在连接服务器…", QStringLiteral("サーバーに接続中…")},
-        {"检查更新失败", QStringLiteral("アップデート確認に失敗しました")},
-        {"更新失败", QStringLiteral("アップデートに失敗しました")},
-        {"SnapPin 已更新", QStringLiteral("SnapPin を更新しました")},
-        {"SnapPin 更新", QStringLiteral("SnapPin アップデート")},
-        {"保存失败", QStringLiteral("保存失敗")},
-        {"另存为...", QStringLiteral("別名で保存...")},
-
-        // 完全補完：ファイルダイアログ、トレイ通知、ショートカット、設定、OCR、翻訳、アップデート、配色、ピンメニュー
-        {"$ 与 $ 之间按日期时间格式替换：yyyy 年、MM 月、dd 日、HH 时、mm 分、ss 秒、zzz 毫秒",
-         QStringLiteral("$ と $ の間を日時形式に置換：yyyy 年、MM 月、dd 日、HH 時、mm 分、ss 秒、zzz ミリ秒")},
-        {"%1 查找，%2 替换", QStringLiteral("%1 検索、%2 置換")},
-        {"BMP 图片 (*.bmp)", QStringLiteral("BMP 画像 (*.bmp)")},
-        {"GDI（兼容性最好）", QStringLiteral("GDI（互換性優先）")},
-        {"GIF 动图 (*.gif)", QStringLiteral("GIF アニメーション (*.gif)")},
-        {"JPEG 图片 (*.jpg *.jpeg)", QStringLiteral("JPEG 画像 (*.jpg *.jpeg)")},
-        {"MP4 视频 (*.mp4)", QStringLiteral("MP4 動画 (*.mp4)")},
-        {"PNG 图片 (*.png)", QStringLiteral("PNG 画像 (*.png)")},
-        {"SnapPin %1\n单击或按 %2 截图，中键贴剪贴板",
-         QStringLiteral("SnapPin %1\nクリックまたは %2 でキャプチャ、中クリックでクリップボードをピン留め")},
-        {"Wayland 桌面不允许程序注册全局快捷键。\n请在系统设置的键盘快捷键里添加自定义快捷键，命令填写：\n%1 capture",
-         QStringLiteral("Wayland ではアプリからのグローバルショートカット登録が許可されていません。\nシステム設定のキーボードショートカットに次のコマンドを追加してください：\n%1 capture")},
-        {"macOS 系统翻译", QStringLiteral("macOS システム翻訳")},
-        {"macOS 系统翻译（本机离线）", QStringLiteral("macOS システム翻訳（オフライン）")},
-        {"macOS 系统翻译（需要 macOS 26）", QStringLiteral("macOS システム翻訳（macOS 26 以降が必要）")},
-        {"上一个（Shift+回车）", QStringLiteral("前へ (Shift+Enter)")},
-        {"下一个（回车）", QStringLiteral("次へ (Enter)")},
-        {"下载完成后将自动安装并重启 SnapPin。",
-         QStringLiteral("ダウンロード完了後、自動的にインストールして SnapPin を再起動します。")},
-        {"下载翻译语言包 - SnapPin", QStringLiteral("翻訳言語パックをダウンロード - SnapPin")},
-        {"下载翻译语言包失败：%1", QStringLiteral("翻訳言語パックのダウンロードに失敗しました：%1")},
-        {"不支持全局快捷键", QStringLiteral("グローバルショートカット非対応")},
-        {"中国传统色", QStringLiteral("中国伝統色")},
-        {"中文 ↔ 英文", QStringLiteral("中国語 ↔ 英語")},
-        {"从托盘菜单“切换贴图的鼠标穿透”恢复", QStringLiteral("トレイメニューの「クリックスルー」から復元")},
-        {"从接口自动获取最新可用模型列表", QStringLiteral("エンドポイントから利用可能なモデル一覧を取得")},
-        {"以下快捷键可能已被其他程序占用：\n%1",
-         QStringLiteral("次のショートカットは他のアプリで使用中の可能性があります：\n%1")},
-        {"保存图片", QStringLiteral("画像を保存")},
-        {"全部", QStringLiteral("すべて")},
-        {"关闭所有贴图", QStringLiteral("すべてのピンを閉じる")},
-        {"写入安装包失败，磁盘空间可能不足",
-         QStringLiteral("インストーラーの書き込みに失敗しました。ディスク容量不足の可能性があります")},
-        {"剪贴板中没有图片或文字", QStringLiteral("クリップボードに画像またはテキストがありません")},
-        {"压缩档位：小体积（最小文件体积，适合飞书/微信直接发送；点击切换）",
-         QStringLiteral("圧縮レベル：軽量（最小サイズ・チャット共有向け／クリックで切替）")},
-        {"压缩档位：标准（画质与体积均衡；点击切换）",
-         QStringLiteral("圧縮レベル：標準（画質とサイズのバランス／クリックで切替）")},
-        {"压缩档位：高清（原分辨率 / 高码率，体积较大；点击切换）",
-         QStringLiteral("圧縮レベル：高画質（ネイティブ解像度・高ビットレート／クリックで切替）")},
-        {"可以直接修改，选中部分按 Ctrl+C 复制，或点“复制全部”；",
-         QStringLiteral("直接編集できます。選択して Ctrl+C または「すべてコピー」でコピー；")},
-        {"同意并翻译", QStringLiteral("同意して翻訳")},
-        {"咖啡奶茶", QStringLiteral("ミルクティー")},
-        {"在线翻译 - SnapPin", QStringLiteral("オンライン翻訳 - SnapPin")},
-        {"大模型 %1", QStringLiteral("LLM %1")},
-        {"大模型 API", QStringLiteral("LLM API")},
-        {"大模型 API（OpenAI / Gemini）", QStringLiteral("LLM API (OpenAI / Gemini)")},
-        {"字号 %1", QStringLiteral("フォントサイズ %1")},
-        {"安装包校验失败（SHA-256 不一致），已放弃安装",
-         QStringLiteral("パッケージの検証に失敗しました（SHA-256 不一致）。インストールを中止しました")},
-        {"完成并复制到剪贴板", QStringLiteral("完了してクリップボードにコピー")},
-        {"宝石", QStringLiteral("ジュエル")},
-        {"已保存", QStringLiteral("保存しました")},
-        {"已取消所有贴图的鼠标穿透", QStringLiteral("すべてのピンのクリックスルーを解除しました")},
-        {"已取消：没有同意把文字发送到 %1", QStringLiteral("キャンセル：%1 へのテキスト送信が許可されませんでした")},
-        {"已替换 %1 处", QStringLiteral("%1 件置換しました")},
-        {"已获取 %1 个可用模型，点击可重新刷新", QStringLiteral("%1 個のモデルを取得済み（クリックで更新）")},
-        {"当前安装位置不支持自动替换，将打开发布页手动下载。",
-         QStringLiteral("現在のインストール先では自動置換できないため、リリースページを開きます。")},
-        {"当前系统未检测到 ffmpeg，暂仅支持 GIF",
-         QStringLiteral("ffmpeg が見つからないため、現在は GIF のみ対応しています")},
-        {"忘掉已经同意过的在线服务，下次翻译时重新询问",
-         QStringLiteral("許可済みのオンラインサービスをリセットし、次回翻訳時に再確認します")},
-        {"快捷键注册失败", QStringLiteral("ショートカット登録失敗")},
-        {"截图和贴图的文字识别始终在本机完成。使用在线翻译服务时，识别出的文字（不含图片）会发送到上面填写的接口地址；第一次发送到某个服务器之前会先询问你。macOS 系统翻译和本机 Ollama 不会把文字发出本机。",
-         QStringLiteral("OCR は常にローカルで実行されます。オンライン翻訳では認識テキスト（画像は送信されません）のみ指定エンドポイントへ送信し、初回時に確認します。macOS システム翻訳とローカル Ollama は完全にオフラインです。")},
-        {"截图时包含鼠标指针（当前平台暂不支持）",
-         QStringLiteral("スクリーンショットにカーソルを含める（この環境では非対応）")},
-        {"截图本身不会上传，只发送文字。文字可能包含你屏幕上的隐私信息，该服务会怎样保存和使用这些内容，取决于它的隐私政策。\n\n不想让文字离开本机，可以在“设置 → 翻译”里改用本机的翻译引擎。",
-         QStringLiteral("画像自体はアップロードされず、テキストのみ送信されます。送信内容の扱いはサービスのプライバシーポリシーに従います。\n\nテキストを外部に送信したくない場合は「設定 → 翻訳」でローカルエンジンに切り替えてください。")},
-        {"托盘和窗口图标的配色；程序文件本身的图标固定为默认配色",
-         QStringLiteral("トレイおよびウィンドウアイコンの配色（アプリ本体のアイコンは既定配色のままです）")},
-        {"把光标移到贴图上再按，可以切换它的鼠标穿透",
-         QStringLiteral("ピンにカーソルを合わせて再度押すとクリックスルーを切り替えられます")},
-        {"把光标移到贴图上按 %1 恢复", QStringLiteral("ピンにカーソルを合わせて %1 で復元")},
-        {"接口地址无效", QStringLiteral("エンドポイント URL が無効です")},
-        {"无法保存安装包", QStringLiteral("パッケージを保存できません")},
-        {"无法修改开机自启设置", QStringLiteral("ログイン時起動の設定を変更できませんでした")},
-        {"无法写入临时文件：%1", QStringLiteral("一時ファイルに書き込めません：%1")},
-        {"无法写入安装脚本", QStringLiteral("更新スクリプトを書き込めません")},
-        {"无法写入快速保存目录：\n%1", QStringLiteral("クイック保存フォルダに書き込めません：\n%1")},
-        {"无法写入文件：\n%1", QStringLiteral("ファイルに書き込めません：\n%1")},
-        {"无法创建临时更新目录", QStringLiteral("一時アップデートフォルダを作成できません")},
-        {"无法加载文字识别模型：%1", QStringLiteral("OCR モデルを読み込めません：%1")},
-        {"无法启动安装程序", QStringLiteral("インストーラーを起動できません")},
-        {"无法将 API Key 写入%1。", QStringLiteral("API キーを %1 に保存できませんでした。")},
-        {"无法获取模型列表：\n%1", QStringLiteral("モデル一覧を取得できません：\n%1")},
-        {"日落橙紫", QStringLiteral("サンセット")},
-        {"显示", QStringLiteral("表示")},
-        {"更多颜色…", QStringLiteral("その他の色…")},
-        {"替换当前（回车）", QStringLiteral("現在の一致を置換 (Enter)")},
-        {"未开启“辅助功能”权限\n快速滚动可能接不上",
-         QStringLiteral("「アクセシビリティ」権限が未許可です\n高速スクロール時に結合が途切れる場合があります")},
-        {"未获取到可用模型", QStringLiteral("利用可能なモデルを取得できませんでした")},
-        {"本地配置文件（仅当前用户可读）", QStringLiteral("ローカル設定ファイル（現在のユーザーのみ読取可）")},
-        {"本机 Ollama（离线）", QStringLiteral("ローカル Ollama（オフライン）")},
-        {"本机服务（如 Ollama）可以不填", QStringLiteral("Ollama などのローカルサービスでは空欄可")},
-        {"森林", QStringLiteral("フォレスト")},
-        {"正在用 %1 翻译（本机离线）…", QStringLiteral("%1 でオフライン翻訳中…")},
-        {"正在用 %1 翻译，文字会发送到 %2…", QStringLiteral("%1 で翻訳中（%2 へテキスト送信）…")},
-        {"正在翻译…（双击取消）", QStringLiteral("翻訳中…（ダブルクリックで中止）")},
-        {"正在翻译（%1）… 双击取消", QStringLiteral("翻訳中（%1）… ダブルクリックで中止")},
-        {"正在跟上滚动 · 剩余 %1 格", QStringLiteral("スクロール追従中 · 残り %1 ステップ")},
-        {"正在跟上滚动…", QStringLiteral("スクロール追従中…")},
-        {"每个服务商的 API Key 独立保存在%1，切换服务时自动切换。",
-         QStringLiteral("各プロバイダーの API キーは %1 に個別保存され、切替時に自動反映されます。")},
-        {"没有下载翻译语言包", QStringLiteral("翻訳言語パックがダウンロードされていません")},
-        {"没有可恢复的贴图", QStringLiteral("復元できるピンがありません")},
-        {"没有可用的翻译引擎", QStringLiteral("利用可能な翻訳エンジンがありません")},
-        {"海盐蓝绿", QStringLiteral("シーソルト")},
-        {"点击输入框后按下新的组合键；清空表示不使用快捷键。",
-         QStringLiteral("入力欄をクリックして新しいキーを押してください。空欄で無効になります。")},
-        {"用 %1 翻译（%2）", QStringLiteral("%1 で翻訳（%2）")},
-        {"示例：%1.%2", QStringLiteral("例：%1.%2")},
-        {"系统翻译需要先下载 %1 → %2 的语言包（由 Apple 提供，下载后完全在本机离线翻译）。\n\n现在下载吗？也可以在“系统设置 → 通用 → 语言与地区 → 翻译语言”里管理。",
-         QStringLiteral("システム翻訳には Apple 提供の %1 → %2 言語パックが必要です（ダウンロード後は完全オフライン）。\n\n今すぐダウンロードしますか？「システム設定 → 一般 → 言語と地域 → 翻訳言語」でも管理できます。")},
-        {"编辑标注\t空格", QStringLiteral("注釈を編集\tSpace")},
-        {"缩放 %1%", QStringLiteral("拡大率 %1%")},
-        {"缩略图\tShift+双击", QStringLiteral("サムネイル\tShift+ダブルクリック")},
-        {"翻译", QStringLiteral("翻訳")},
-        {"翻译\tT", QStringLiteral("翻訳\tT")},
-        {"翻译内容被模型安全策略拦截", QStringLiteral("モデルの安全性ポリシーにより翻訳がブロックされました")},
-        {"翻译失败：%1", QStringLiteral("翻訳失敗：%1")},
-        {"翻译引擎：", QStringLiteral("翻訳エンジン：")},
-        {"翻译成", QStringLiteral("翻訳先")},
-        {"翻译时，从截图里识别出的文字会发送到 %1（%2）。",
-         QStringLiteral("翻訳時、認識されたテキストが %1（%2）へ送信されます。")},
-        {"翻译服务的接口地址无效（需要以 http:// 或 https:// 开头），请在“设置 → 翻译”里检查",
-         QStringLiteral("エンドポイント URL が無効です（http:// または https:// で始まる必要があります）。「設定 → 翻訳」を確認してください")},
-        {"翻译服务返回的内容无法解析", QStringLiteral("翻訳サービスの応答を解析できませんでした")},
-        {"翻译结果过长被截断，请缩小截图范围后重试",
-         QStringLiteral("翻訳結果が長すぎて途切れました。範囲を狭めて再試行してください")},
-        {"翻译设置已更改，请重试", QStringLiteral("翻訳設定が変更されました。もう一度お試しください")},
-        {"翻译语言包没有下载完成", QStringLiteral("翻訳言語パックのダウンロードが完了していません")},
-        {"自动安装没有完成，请到发布页手动下载。\n%1",
-         QStringLiteral("自動インストールが完了しませんでした。リリースページから手動でダウンロードしてください。\n%1")},
-        {"自动（DXGI 优先，失败时用 GDI）", QStringLiteral("自動（DXGI 優先、失敗時は GDI）")},
-        {"自定义", QStringLiteral("カスタム")},
-        {"获取中…", QStringLiteral("取得中…")},
-        {"获取模型列表", QStringLiteral("モデル一覧を取得")},
-        {"获取模型列表失败：%1", QStringLiteral("モデル一覧の取得に失敗：%1")},
-        {"葡萄柚", QStringLiteral("グレープフルーツ")},
-        {"蓝调橙", QStringLiteral("ブルーオレンジ")},
-        {"设置", QStringLiteral("設定")},
-        {"设置 - SnapPin", QStringLiteral("設定 - SnapPin")},
-        {"识别文字", QStringLiteral("テキスト認識")},
-        {"识别文字 - SnapPin", QStringLiteral("テキスト認識 - SnapPin")},
-        {"识别文字\tR", QStringLiteral("OCR\tR")},
-        {"译文", QStringLiteral("訳文")},
-        {"译文由 %1 提供，原文已发送到 %2", QStringLiteral("%1 による翻訳（原文は %2 へ送信済み）")},
-        {"译文由 %1 提供，在本机完成，文字没有发出本机",
-         QStringLiteral("%1 によるローカル翻訳（外部送信なし）")},
-        {"请先填写 API Key", QStringLiteral("先に API キーを入力してください")},
-        {"请求超时（%1 秒未响应），请检查网络或代理设置",
-         QStringLiteral("タイムアウト（%1 秒応答なし）。ネットワークまたはプロキシ設定を確認してください")},
-        {"贴图已开启鼠标穿透，%1", QStringLiteral("ピンのクリックスルーを有効にしました（%1）")},
-        {"赛博霓虹", QStringLiteral("サイバーネオン")},
-        {"跳过此版本", QStringLiteral("このバージョンをスキップ")},
-        {"还没有填写翻译服务的 API Key，请在“设置 → 翻译”里填写",
-         QStringLiteral("翻訳サービスの API キーが未設定です。「設定 → 翻訳」で入力してください")},
-        {"透明度", QStringLiteral("不透明度")},
-        {"通义千问", QStringLiteral("Qwen")},
-        {"重新翻译", QStringLiteral("再翻訳")},
-        {"重新询问是否发送", QStringLiteral("送信前に再確認する")},
-        {"隐私", QStringLiteral("プライバシー")},
-        {"隐藏", QStringLiteral("非表示")},
-        {"马卡龙", QStringLiteral("マカロン")},
-        {"马卡龙浅色", QStringLiteral("マカロンライト")},
-        {"鲜艳", QStringLiteral("ビビッド")},
-        {"鼠标穿透", QStringLiteral("クリックスルー")},
-    };
-    return kDict;
+    const QString s = raw.trimmed().toLower();
+    if (s.isEmpty() || s == QLatin1String("auto"))
+        return {};
+    for (const AppLanguage& lang : supportedLanguages()) {
+        if (s == lang.code || s.startsWith(lang.code + QLatin1Char('-')) || s.startsWith(lang.code + QLatin1Char('_')))
+            return lang.code;
+    }
+    return {};
 }
 
 QPointer<QTranslator> g_activeTranslator;
 
 } // namespace
+
+const QList<AppLanguage>& supportedLanguages()
+{
+    static const QList<AppLanguage> kLanguages = {
+        {QStringLiteral("zh"), QStringLiteral("简体中文")},
+        {QStringLiteral("en"), QStringLiteral("English")},
+        {QStringLiteral("ja"), QStringLiteral("日本語")},
+    };
+    return kLanguages;
+}
+
+QString resolveAppLanguage(const QString& languagePref)
+{
+    if (const QString forced = matchSupportedPrefix(qEnvironmentVariable("SNAPPIN_LANG")); !forced.isEmpty())
+        return forced;
+    if (const QString explicitLang = matchSupportedPrefix(languagePref); !explicitLang.isEmpty())
+        return explicitLang;
+
+    // 跟随系统首选显示语言（uiLanguages），未匹配到的语言默认回退英文
+    const QStringList uiLangs = QLocale::system().uiLanguages();
+    if (!uiLangs.isEmpty()) {
+        if (const QString hit = matchSupportedPrefix(uiLangs.first()); !hit.isEmpty())
+            return hit;
+        return QStringLiteral("en");
+    }
+    switch (QLocale::system().language()) {
+    case QLocale::Chinese:
+        return QStringLiteral("zh");
+    case QLocale::Japanese:
+        return QStringLiteral("ja");
+    default:
+        return QStringLiteral("en");
+    }
+}
 
 void installAppTranslator(QCoreApplication& app, const QString& languagePref)
 {
@@ -797,12 +109,15 @@ void installAppTranslator(QCoreApplication& app, const QString& languagePref)
         g_activeTranslator = nullptr;
     }
 
-    const UiLang lang = resolveLanguage(languagePref);
-    if (lang == UiLang::En) {
-        g_activeTranslator = new DictTranslator(&englishDict(), &app);
-        app.installTranslator(g_activeTranslator);
-    } else if (lang == UiLang::Ja) {
-        g_activeTranslator = new DictTranslator(&japaneseDict(), &app);
-        app.installTranslator(g_activeTranslator);
+    const QString code = resolveAppLanguage(languagePref);
+    if (code == QLatin1String("zh"))
+        return; // 源字符串本身为中文，无需安装翻译器
+
+    auto* tr = new JsonTranslator(&app);
+    if (tr->loadFromResource(code)) {
+        g_activeTranslator = tr;
+        app.installTranslator(tr);
+    } else {
+        delete tr;
     }
 }
