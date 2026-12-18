@@ -94,6 +94,7 @@ const QHash<QByteArray, QString>& englishDict()
         {"开机自启", QStringLiteral("Launch at Login")},
         {"设置...", QStringLiteral("Settings...")},
         {"检查更新", QStringLiteral("Check Updates")},
+        {"立即检查更新", QStringLiteral("Check Now")},
         {"退出", QStringLiteral("Quit")},
 
         // 工具栏与标注工具
@@ -274,6 +275,7 @@ const QHash<QByteArray, QString>& japaneseDict()
         {"开机自启", QStringLiteral("ログイン時に起動")},
         {"设置...", QStringLiteral("設定...")},
         {"检查更新", QStringLiteral("アップデート確認")},
+        {"立即检查更新", QStringLiteral("今すぐ確認")},
         {"退出", QStringLiteral("終了")},
 
         // ツールバー・注釈ツール
@@ -417,6 +419,7 @@ const QHash<QByteArray, QString>& japaneseDict()
 
         // アップデート
         {"检查更新", QStringLiteral("アップデート確認")},
+        {"立即检查更新", QStringLiteral("今すぐ確認")},
         {"发现新版本", QStringLiteral("新しいバージョンが利用可能です")},
         {"立即更新", QStringLiteral("今すぐ更新")},
         {"稍后", QStringLiteral("後で")},
