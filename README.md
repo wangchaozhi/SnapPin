@@ -1,6 +1,8 @@
 # SnapPin
 
-用 Qt 6 复刻 [Snipaste](https://www.snipaste.com/) 的截图 + 贴图工具（Windows / macOS / Linux）。
+简体中文 | [English](README.en.md)
+
+用 Qt 6 复刻 [Snipaste](https://www.snipaste.com/) 的截图 + 贴图 + 录屏工具（Windows / macOS / Linux）。
 
 ## 项目截图
 
@@ -26,9 +28,10 @@
 
 - **截图**：自动识别窗口；窗口内的按钮、输入框、文字段落、图标只按截图像素识别（不查询 UI Automation，远程桌面 / 虚拟机里同样有效），拖拽框选时边缘自动吸附窗口 / 控件（按住 Alt 暂不吸附），放大镜取色，多屏 / 混合 DPI，选区可以跨屏幕；Windows 开启 HDR 时截图颜色、亮度和屏幕一致
 - **标注**：矩形、椭圆、直线、箭头、画笔、荧光笔、马赛克、橡皮擦、文字、序号；预设色板、填充（实心图形 / 文字底色）、滚轮调粗细；可选中已画标注移动 / 删除 / 改样式，撤销重做
-- **长截图**：选区内上下滚动，自动拼接（识别吸顶标题栏 / 底部工具栏）
+- **长截图**：选区内上下滚动，自动拼接（支持识别吸顶标题栏 / 底部工具栏、左右固定侧边栏与亚像素容错对齐）
+- **录屏（MP4 / GIF）**：选区悬浮控制条一键切换 MP4 视频或 GIF 动图、帧率、压缩档位（高清 / 标准 / 小体积）及鼠标指针开关；支持暂停/继续，完成后自动保存并复制文件到剪贴板（macOS 使用 AVFoundation 硬件编码、Windows 使用 Media Foundation、GIF 为零依赖原生编码）
 - **贴图**：截图或剪贴板内容贴在屏幕上，缩放、透明度、旋转 / 翻转、缩略图、鼠标穿透、再次编辑标注；关闭的贴图可从托盘恢复
-- **识别文字（OCR）**：截图工具栏、贴图右键菜单或“截图识字”快捷键，识别选区里的中英文，结果可编辑、复制。内置 [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR) 模型，用 ONNX Runtime 离线识别，三个平台效果一致，不需要联网或安装语言包
+- **识别文字（OCR）与翻译**：截图工具栏、贴图右键菜单或“截图识字 / 截图翻译”快捷键，识别选区里的中英文，结果可编辑、复制或直接将译文覆盖显示在原图位置。内置 [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR) 模型，用 ONNX Runtime 离线识别，三个平台效果一致，不需要联网或安装语言包
 - **截图历史**、设置（快捷键、开机自启（托盘菜单里也能直接开关）、截屏方式、截图带鼠标指针、文件名格式 / 默认格式 / JPG 质量 / 快速保存目录）、托盘、自动更新
 - 每个标注工具各自记住上次用的颜色、粗细和填充；在资源管理器里复制图片文件后按 F3 直接贴出来
 
@@ -41,7 +44,7 @@
 | Shift+F3 | 隐藏 / 显示所有贴图 |
 | Ctrl+F3 | 光标下贴图的鼠标穿透开 / 关（光标不在贴图上时取消所有贴图的穿透） |
 
-截图时：双击 / 回车 / Ctrl+C 复制，Ctrl+S 保存，Ctrl+Shift+S 快速保存到“图片/SnapPin”（不弹对话框），Ctrl+T 贴图，Ctrl+L 长截图，Ctrl+R 识别文字，Esc 取消；
+截图时：双击 / 回车 / Ctrl+C 复制，Ctrl+S 保存，Ctrl+Shift+S 快速保存到“图片/SnapPin”（不弹对话框），Ctrl+T 贴图，Ctrl+L 长截图，Ctrl+G 录屏，Ctrl+R 识别文字，Ctrl+E 截图翻译，Esc 取消；
 Ctrl+A 全屏，`,` / `.` 切换到之前截过的区域；未选区时 Shift 切换颜色格式（RGB / HEX），C 复制颜色。
 标注时：滚轮调粗细（选中已画的标注时调它的粗细），按住 Shift 画正方形 / 圆、直线和箭头吸附 45°，Delete 删除选中的标注。
 macOS 上文中的 Ctrl 均为 Command；F 键在 Mac 键盘上可能需要按住 fn。
@@ -55,7 +58,7 @@ macOS 上文中的 Ctrl 均为 Command；F 键在 Mac 键盘上可能需要按�
 从 [Releases](https://github.com/wangchaozhi/SnapPin/releases) 下载 `SnapPin-x.y.z-windows-x64.zip`，解压后运行 `SnapPin.exe`。
 新版本发布后程序会提示更新，确认后自动下载、替换并重启（三个平台都支持，重启后会提示更新结果）。
 
-macOS（14 及以上，Apple 芯片）下载 `SnapPin-x.y.z-macos-arm64.zip`，解压后把 `SnapPin.app` 拖到“应用程序”。
+macOS（14 及以上，Apple 芯片）下载 `SnapPin-x.y.z-macos-arm64.dmg`，打开后把 `SnapPin.app` 拖到“应用程序”。
 文字识别用的 ONNX Runtime 新版不再提供 Intel 版 macOS 库，所以从 0.2.41 起不再发布 Intel 版本；
 0.2.40 及更早的通用版（`macos-universal`）不会自动更新到 Apple 芯片版本，需要手动下载一次。
 安装包用固定的自签名证书签名（不是苹果开发者证书），第一次打开需要在“系统设置 > 隐私与安全性”里允许；之后升级时已授予的权限保持有效。程序需要两项权限（系统设置 > 隐私与安全性）：
@@ -123,6 +126,8 @@ cmake -S . -B build -DSNAPPIN_CODESIGN_IDENTITY="SnapPin Release"
 |---|---|
 | `src/platform` | 平台接口；Windows 实现（DXGI / GDI 截屏、UI Automation、全局快捷键）、macOS 实现（ScreenCaptureKit、CGWindowList + 辅助功能、Carbon 快捷键、CGEventTap）与 Linux 实现（X11：EWMH 窗口列表、XGrabKey；Wayland：xdg-desktop-portal 截屏） |
 | `src/capture` | 截图遮罩（状态模式）、工具栏、长截图拼接 |
+| `src/record` | 区域录屏会话、零依赖 GIF89a 编码器与各平台原生 MP4 编码器 |
 | `src/annotation` | 标注图形、工具（策略模式）、撤销栈（命令模式） |
+| `src/ocr` `src/translate` | 离线 PP-OCRv5 文字识别与截图翻译 |
 | `src/pin` | 贴图窗口与管理 |
 | `src/history` `src/update` `src/app` | 截图历史、自动更新、设置与应用上下文 |
