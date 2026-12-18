@@ -68,6 +68,29 @@ void testGifEncoder(const QString& dir)
     check(reader.imageCount() == 5, "gif decoded frame count matches");
     const QImage decoded0 = reader.read();
     check(!decoded0.isNull() && decoded0.size() == QSize(320, 200), "gif first frame decodes cleanly");
+
+    // 验证三档压缩体积严格递减：小体积(63色 6-bit LZW + 抽帧) < 标准(127色 7-bit LZW) < 高清(255色 8-bit LZW)
+    const QString stdPath = QDir(dir).filePath(QStringLiteral("test_std.gif"));
+    GifEncoder stdEnc;
+    check(stdEnc.open(stdPath, 320, 200, 127, 4, 75), "gif standard open (7-bit LZW)");
+    for (int i = 0; i < 6; ++i)
+        check(stdEnc.addFrame(makeTestFrame(320, 200, i), 66), "gif standard frame");
+    check(stdEnc.close(), "gif standard close");
+
+    const QString compactPath = QDir(dir).filePath(QStringLiteral("test_compact.gif"));
+    GifEncoder compactEnc;
+    check(compactEnc.open(compactPath, 320, 200, 63, 7, 125), "gif compact open (6-bit LZW)");
+    for (int i = 0; i < 6; ++i)
+        check(compactEnc.addFrame(makeTestFrame(320, 200, i), 66), "gif compact frame");
+    check(compactEnc.close(), "gif compact close");
+
+    const qint64 highSz = fi.size();
+    const qint64 stdSz = QFileInfo(stdPath).size();
+    const qint64 compactSz = QFileInfo(compactPath).size();
+    std::printf("   GIF sizes -> high: %lld B, standard: %lld B, compact: %lld B\n", highSz, stdSz, compactSz);
+    check(stdSz < highSz, "gif standard smaller than high");
+    check(compactSz < stdSz, "gif compact smaller than standard");
+    check(QImageReader(compactPath).canRead(), "gif compact readable");
 }
 
 void testMp4Encoder(const QString& dir)

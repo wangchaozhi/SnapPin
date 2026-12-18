@@ -12,7 +12,8 @@ class IMp4Encoder {
 public:
     virtual ~IMp4Encoder() = default;
 
-    virtual bool open(const QString& filePath, int width, int height, int fps) = 0;
+    // quality: 0=高压缩(小体积), 1=标准(均衡), 2=高清
+    virtual bool open(const QString& filePath, int width, int height, int fps, int quality = 1) = 0;
     virtual bool addFrame(const QImage& frame, qint64 timestampMs) = 0;
     virtual bool close() = 0;
     virtual QString lastError() const = 0;

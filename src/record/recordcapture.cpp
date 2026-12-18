@@ -25,6 +25,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QScreen>
+#include <QSettings>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStyle>
@@ -39,7 +40,6 @@ constexpr int kFrameMargin = 3;
 constexpr int kBarShadow = 10;
 constexpr int kBarRadius = 12;
 constexpr size_t kMaxQueueFrames = 14;
-constexpr int kGifMaxSide = 960; // GIF 最大边长上限，兼顾清晰度与文件体积
 
 const Qt::WindowFlags kOverlayFlags =
     Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool | Qt::WindowDoesNotAcceptFocus;
@@ -328,7 +328,17 @@ RecordCaptureSession::RecordCaptureSession(IScreenCapturer* capturer, const AppS
 {
     const QRect local = m_globalRect.translated(-screen->geometry().topLeft());
     m_physRect = QRectF(local.x() * m_dpr, local.y() * m_dpr, local.width() * m_dpr, local.height() * m_dpr).toRect();
-    m_format = mp4RecordingSupported() ? Format::Mp4 : Format::Gif;
+
+    // 记住用户上次录屏偏好（格式、压缩档位、帧率、鼠标开关）
+    QSettings cfg;
+    const QString savedFmt = cfg.value(QStringLiteral("record/format"), QStringLiteral("mp4")).toString();
+    m_format = (savedFmt == QLatin1String("gif") || !mp4RecordingSupported()) ? Format::Gif : Format::Mp4;
+    const int savedQ = qBound(0, cfg.value(QStringLiteral("record/quality"), int(Quality::Standard)).toInt(), 2);
+    m_quality = Quality(savedQ);
+    m_mp4Fps = cfg.value(QStringLiteral("record/mp4Fps"), 30).toInt() == 60 ? 60 : 30;
+    const int savedGifFps = cfg.value(QStringLiteral("record/gifFps"), 15).toInt();
+    m_gifFps = (savedGifFps == 10 || savedGifFps == 20) ? savedGifFps : 15;
+    m_recordCursor = cfg.value(QStringLiteral("record/cursor"), true).toBool();
 
     m_captureTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_captureTimer, &QTimer::timeout, this, &RecordCaptureSession::captureTick);
@@ -424,10 +434,12 @@ void RecordCaptureSession::createUi()
 
     connect(m_mp4Btn, &QPushButton::clicked, this, [this] {
         m_format = Format::Mp4;
+        QSettings().setValue(QStringLiteral("record/format"), QStringLiteral("mp4"));
         updateFormatUi();
     });
     connect(m_gifBtn, &QPushButton::clicked, this, [this] {
         m_format = Format::Gif;
+        QSettings().setValue(QStringLiteral("record/format"), QStringLiteral("gif"));
         updateFormatUi();
     });
     segLay->addWidget(m_mp4Btn);
@@ -441,6 +453,7 @@ void RecordCaptureSession::createUi()
     connect(m_fpsBtn, &QPushButton::clicked, this, [this] {
         if (m_format == Format::Mp4) {
             m_mp4Fps = (m_mp4Fps == 30) ? 60 : 30;
+            QSettings().setValue(QStringLiteral("record/mp4Fps"), m_mp4Fps);
         } else {
             if (m_gifFps == 10)
                 m_gifFps = 15;
@@ -448,8 +461,24 @@ void RecordCaptureSession::createUi()
                 m_gifFps = 20;
             else
                 m_gifFps = 10;
+            QSettings().setValue(QStringLiteral("record/gifFps"), m_gifFps);
         }
         updateFpsUi();
+    });
+
+    m_qualityBtn = new QPushButton(readyPage);
+    m_qualityBtn->setObjectName(QStringLiteral("RecPillBtn"));
+    m_qualityBtn->setCursor(Qt::PointingHandCursor);
+    m_qualityBtn->setFocusPolicy(Qt::NoFocus);
+    connect(m_qualityBtn, &QPushButton::clicked, this, [this] {
+        if (m_quality == Quality::High)
+            m_quality = Quality::Standard;
+        else if (m_quality == Quality::Standard)
+            m_quality = Quality::Compact;
+        else
+            m_quality = Quality::High;
+        QSettings().setValue(QStringLiteral("record/quality"), int(m_quality));
+        updateQualityUi();
     });
 
     m_cursorBtn = new QPushButton(readyPage);
@@ -461,6 +490,7 @@ void RecordCaptureSession::createUi()
     m_cursorBtn->setToolTip(tr("开启或关闭录制鼠标指针"));
     connect(m_cursorBtn, &QPushButton::toggled, this, [this](bool on) {
         m_recordCursor = on;
+        QSettings().setValue(QStringLiteral("record/cursor"), m_recordCursor);
         updateCursorUi();
     });
 
@@ -483,6 +513,7 @@ void RecordCaptureSession::createUi()
 
     readyLay->addWidget(segBox);
     readyLay->addWidget(m_fpsBtn);
+    readyLay->addWidget(m_qualityBtn);
     readyLay->addWidget(m_cursorBtn);
     readyLay->addWidget(m_sizeLabel);
     readyLay->addWidget(makeVLine(readyPage));
@@ -588,6 +619,7 @@ void RecordCaptureSession::createUi()
     m_stack->addWidget(donePage);
 
     updateFormatUi();
+    updateQualityUi();
     updateCursorUi();
     m_stack->setCurrentIndex(0);
 }
@@ -626,6 +658,26 @@ void RecordCaptureSession::updateFpsUi()
         m_bar->adjustSize();
 }
 
+void RecordCaptureSession::updateQualityUi()
+{
+    switch (m_quality) {
+    case Quality::High:
+        m_qualityBtn->setText(tr("高清"));
+        m_qualityBtn->setToolTip(tr("压缩档位：高清（原分辨率 / 高码率，体积较大；点击切换）"));
+        break;
+    case Quality::Standard:
+        m_qualityBtn->setText(tr("标准"));
+        m_qualityBtn->setToolTip(tr("压缩档位：标准（画质与体积均衡；点击切换）"));
+        break;
+    case Quality::Compact:
+        m_qualityBtn->setText(tr("小体积"));
+        m_qualityBtn->setToolTip(tr("压缩档位：小体积（最小文件体积，适合飞书/微信直接发送；点击切换）"));
+        break;
+    }
+    if (m_bar && m_bar->isVisible())
+        m_bar->adjustSize();
+}
+
 void RecordCaptureSession::updateCursorUi()
 {
     m_cursorBtn->setText(m_recordCursor ? tr("鼠标 开") : tr("鼠标 关"));
@@ -656,27 +708,40 @@ void RecordCaptureSession::beginRecording()
         return;
 
     m_activeFps = (m_format == Format::Mp4) ? m_mp4Fps : m_gifFps;
-    if (m_format == Format::Mp4) {
-        // MP4 使用物理分辨率（高分屏超清，偶数对齐）
-        m_outWidth = std::max(2, m_physRect.width() & ~1);
-        m_outHeight = std::max(2, m_physRect.height() & ~1);
-    } else {
-        // GIF 按逻辑尺寸并限制最大边长，避免高分屏生成超大体积 GIF
-        int gw = std::max(2, m_globalRect.width());
-        int gh = std::max(2, m_globalRect.height());
-        const int maxSide = std::max(gw, gh);
-        if (maxSide > kGifMaxSide) {
-            const double scale = double(kGifMaxSide) / double(maxSide);
-            gw = std::max(2, int(std::round(gw * scale)));
-            gh = std::max(2, int(std::round(gh * scale)));
+    auto fitMaxSide = [](int w, int h, int maxSide, bool even) {
+        const int longest = std::max(w, h);
+        if (maxSide > 0 && longest > maxSide) {
+            const double s = double(maxSide) / double(longest);
+            w = std::max(2, int(std::round(w * s)));
+            h = std::max(2, int(std::round(h * s)));
         }
-        m_outWidth = gw;
-        m_outHeight = gh;
+        if (even) {
+            w = std::max(2, w & ~1);
+            h = std::max(2, h & ~1);
+        }
+        return QSize(w, h);
+    };
+
+    if (m_format == Format::Mp4) {
+        // 高清：物理分辨率（上限 2560）；标准：逻辑分辨率（上限 1600）；小体积：逻辑分辨率（上限 1280，保证文字清晰）
+        const QSize sz = (m_quality == Quality::High)
+                             ? fitMaxSide(m_physRect.width(), m_physRect.height(), 2560, true)
+                             : fitMaxSide(m_globalRect.width(), m_globalRect.height(),
+                                          m_quality == Quality::Standard ? 1600 : 1280, true);
+        m_outWidth = sz.width();
+        m_outHeight = sz.height();
+    } else {
+        // GIF 保持原逻辑尺寸清晰度，仅按档位限制最大边长（高清 1200 / 标准 900 / 小体积 720）
+        const int maxSide = (m_quality == Quality::High) ? 1200 : (m_quality == Quality::Standard ? 900 : 720);
+        const QSize sz = fitMaxSide(m_globalRect.width(), m_globalRect.height(), maxSide, false);
+        m_outWidth = sz.width();
+        m_outHeight = sz.height();
     }
 
     m_outputPath = makeOutputPath();
     m_accumulatedMs = 0;
     m_lastFrameMs = -1;
+    m_lastEnqueuedFrame = QImage();
     m_blinkOn = true;
     m_stopWorker = false;
     m_abortWorker = false;
@@ -758,12 +823,37 @@ void RecordCaptureSession::captureTick()
         m_capturer->paintCursor(shot, m_screen);
 
     const qint64 nowMs = m_accumulatedMs + m_clock.elapsed();
+    QImage img = shot.copy(r).toImage().convertToFormat(QImage::Format_RGB32);
+    img.setDevicePixelRatio(1.0);
+
+    // MP4 启用 VFR 静止帧跳过：连续静止画面不重复喂入编码器（每 1 秒最多保底 1 帧），大幅减小体积
+    if (m_format == Format::Mp4 && !m_lastEnqueuedFrame.isNull() && m_lastEnqueuedFrame.size() == img.size()
+        && m_lastFrameMs >= 0 && (nowMs - m_lastFrameMs) < 1000) {
+        bool same = true;
+        const int yStep = std::max(1, img.height() / 96);
+        const int xStep = std::max(1, img.width() / 96);
+        for (int y = 0; y < img.height() && same; y += yStep) {
+            const auto* a = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+            const auto* b = reinterpret_cast<const QRgb*>(m_lastEnqueuedFrame.constScanLine(y));
+            for (int x = 0; x < img.width(); x += xStep) {
+                const int dr = std::abs(int((a[x] >> 16) & 0xff) - int((b[x] >> 16) & 0xff));
+                const int dg = std::abs(int((a[x] >> 8) & 0xff) - int((b[x] >> 8) & 0xff));
+                const int db = std::abs(int(a[x] & 0xff) - int(b[x] & 0xff));
+                if (dr > 3 || dg > 3 || db > 3) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        if (same)
+            return;
+    }
+
     const int defaultDelay = std::max(16, 1000 / m_activeFps);
     const int delayMs = (m_lastFrameMs < 0) ? defaultDelay : int(qBound(qint64(16), nowMs - m_lastFrameMs, qint64(1000)));
     m_lastFrameMs = nowMs;
-
-    QImage img = shot.copy(r).toImage().convertToFormat(QImage::Format_RGB32);
-    img.setDevicePixelRatio(1.0);
+    if (m_format == Format::Mp4)
+        m_lastEnqueuedFrame = img;
 
     {
         std::lock_guard lock(m_queueMutex);
@@ -785,6 +875,11 @@ void RecordCaptureSession::stopAndExport()
         m_accumulatedMs += m_clock.elapsed();
     m_captureTimer.stop();
     m_uiTimer.stop();
+    // MP4 结束时若最后一段时间静止跳过了帧，补入尾帧以保证总时长准确
+    if (m_format == Format::Mp4 && !m_lastEnqueuedFrame.isNull() && m_accumulatedMs > m_lastFrameMs + 20) {
+        std::lock_guard lock(m_queueMutex);
+        m_queue.push_back(QueuedFrame{m_lastEnqueuedFrame, m_accumulatedMs, 33});
+    }
     m_state = State::Exporting;
 
     if (m_frame)
@@ -826,7 +921,7 @@ void RecordCaptureSession::workerLoop()
 
     if (m_format == Format::Mp4) {
         auto enc = createMp4Encoder();
-        ok = enc && enc->open(m_outputPath, m_outWidth, m_outHeight, m_activeFps);
+        ok = enc && enc->open(m_outputPath, m_outWidth, m_outHeight, m_activeFps, int(m_quality));
         if (!ok)
             err = enc ? enc->lastError() : QStringLiteral("无法初始化 MP4 编码器");
 
@@ -857,7 +952,13 @@ void RecordCaptureSession::workerLoop()
         }
     } else {
         GifEncoder enc;
-        ok = enc.open(m_outputPath, m_outWidth, m_outHeight);
+        // 小体积：63 色(6-bit LZW) + 容差 7 + 最短帧间隔 125ms(~8fps)，靠抽帧与调色板压缩而非糊掉文字
+        // 标准：127 色(7-bit LZW) + 容差 4 + 最短帧间隔 75ms(~13fps)
+        // 高清：255 色(8-bit LZW) + 容差 2 + 不抽帧
+        const int maxColors = (m_quality == Quality::High) ? 255 : (m_quality == Quality::Standard ? 127 : 63);
+        const int deltaTol = (m_quality == Quality::High) ? 2 : (m_quality == Quality::Standard ? 4 : 7);
+        const int minDelayMs = (m_quality == Quality::High) ? 20 : (m_quality == Quality::Standard ? 75 : 125);
+        ok = enc.open(m_outputPath, m_outWidth, m_outHeight, maxColors, deltaTol, minDelayMs);
         if (!ok)
             err = enc.lastError();
 

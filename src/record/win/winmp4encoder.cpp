@@ -22,7 +22,7 @@ public:
             close();
     }
 
-    bool open(const QString& filePath, int width, int height, int fps) override
+    bool open(const QString& filePath, int width, int height, int fps, int quality) override
     {
         if (m_opened)
             close();
@@ -61,7 +61,11 @@ public:
         MFCreateMediaType(&outType);
         outType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
         outType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
-        const UINT32 bitRate = UINT32(qBound(1500000.0, double(m_width) * m_height * m_fps * 0.16, 18000000.0));
+        const int q = qBound(0, quality, 2);
+        const double bpp = (q == 0) ? 0.028 : (q == 1 ? 0.052 : 0.10);
+        const double minRate = (q == 0) ? 300000.0 : (q == 1 ? 500000.0 : 1000000.0);
+        const double maxRate = (q == 0) ? 1800000.0 : (q == 1 ? 4000000.0 : 10000000.0);
+        const UINT32 bitRate = UINT32(qBound(minRate, double(m_width) * m_height * m_fps * bpp, maxRate));
         outType->SetUINT32(MF_MT_AVG_BITRATE, bitRate);
         outType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
         MFSetAttributeSize(outType.Get(), MF_MT_FRAME_SIZE, UINT32(m_width), UINT32(m_height));
@@ -104,8 +108,10 @@ public:
             timestampMs = m_lastPtsMs + 1;
 
         QImage img = frameIn.format() == QImage::Format_RGB32 ? frameIn : frameIn.convertToFormat(QImage::Format_RGB32);
-        if (img.width() != m_width || img.height() != m_height)
-            img = img.copy(0, 0, std::min(img.width(), m_width), std::min(img.height(), m_height));
+        if (std::abs(img.width() - m_width) <= 1 && std::abs(img.height() - m_height) <= 1) {
+            if (img.width() > m_width || img.height() > m_height)
+                img = img.copy(0, 0, std::min(img.width(), m_width), std::min(img.height(), m_height));
+        }
         if (img.width() != m_width || img.height() != m_height)
             img = img.scaled(m_width, m_height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 

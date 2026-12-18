@@ -31,6 +31,7 @@ class RecordCaptureSession : public QObject {
     Q_OBJECT
 public:
     enum class Format { Mp4, Gif };
+    enum class Quality { Compact = 0, Standard = 1, High = 2 };
 
     RecordCaptureSession(IScreenCapturer* capturer, const AppSettings& settings, QScreen* screen,
                          const QRect& globalRect, QObject* parent = nullptr);
@@ -53,6 +54,7 @@ private:
     void positionBar();
     void updateFormatUi();
     void updateFpsUi();
+    void updateQualityUi();
     void updateCursorUi();
     void updateTimerUi();
 
@@ -78,6 +80,7 @@ private:
     qreal m_dpr = 1.0;
 
     Format m_format = Format::Mp4;
+    Quality m_quality = Quality::Standard;
     int m_mp4Fps = 30;
     int m_gifFps = 15;
     int m_activeFps = 30;
@@ -94,6 +97,7 @@ private:
     QElapsedTimer m_clock;
     qint64 m_accumulatedMs = 0;
     qint64 m_lastFrameMs = -1;
+    QImage m_lastEnqueuedFrame; // MP4 VFR 静止帧检测用
     QTimer m_captureTimer;
     QTimer m_uiTimer;
     QTimer m_autoCloseTimer;
@@ -116,6 +120,7 @@ private:
     QPushButton* m_mp4Btn = nullptr;
     QPushButton* m_gifBtn = nullptr;
     QPushButton* m_fpsBtn = nullptr;
+    QPushButton* m_qualityBtn = nullptr;
     QPushButton* m_cursorBtn = nullptr;
     QLabel* m_sizeLabel = nullptr;
 
