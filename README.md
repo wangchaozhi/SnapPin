@@ -1,19 +1,19 @@
-# SnipMint
+# SnipMacaron
 
-[![Release](https://img.shields.io/github/v/release/wangchaozhi/SnipMint?color=007aff&label=Release)](https://github.com/wangchaozhi/SnipMint/releases)
-[![CI](https://github.com/wangchaozhi/SnipMint/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/SnipMint/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wangchaozhi/SnipMacaron?color=007aff&label=Release)](https://github.com/wangchaozhi/SnipMacaron/releases)
+[![CI](https://github.com/wangchaozhi/SnipMacaron/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/SnipMacaron/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnipMint/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnipMacaron/releases)
 
 **English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
 **A free, open-source, native C++ / Qt 6 cross-platform alternative to [Snipaste](https://www.snipaste.com/) & PixPin** — combining screenshot, annotations & beautify, screen pinning, recording-style scrolling capture, MP4/GIF screen recording, and built-in offline PP-OCRv5 & translation (Windows / macOS / Linux, zero Electron bloat).
 
-> If SnipMint saves you time, a ⭐ **Star** on GitHub helps more people discover it!
+> If SnipMacaron saves you time, a ⭐ **Star** on GitHub helps more people discover it!
 
 ## Comparison
 
-| Feature | **SnipMint** | Snipaste | PixPin | Flameshot |
+| Feature | **SnipMacaron** | Snipaste | PixPin | Flameshot |
 |---|:---:|:---:|:---:|:---:|
 | Free & Open Source (GPL-3.0) | ✅ 100% Free & OSS | ❌ Proprietary (Pro) | ❌ Proprietary (Paid) | ✅ Open Source |
 | Windows / macOS / Linux | ✅ All 3 Platforms | ⚠️ Linux Pro only | ❌ No Linux | ✅ All 3 Platforms |
@@ -65,7 +65,7 @@ Images from the [Zhihu project showcase](https://zhuanlan.zhihu.com/p/2095581384
 | `Shift+F3` | Hide / show all pins |
 | `Ctrl+F3` | Toggle click-through for the pin under cursor (or clear all click-through pins if cursor is not over a pin) |
 
-- **During capture**: Double-click / `Enter` / `Ctrl+C` to copy, `Ctrl+S` to save, `Ctrl+Shift+S` to quick-save to `Pictures/SnipMint` (no dialog), `Ctrl+T` to pin, `Ctrl+L` for scrolling capture, `Ctrl+G` for screen recording, `Ctrl+R` for OCR, `Ctrl+E` for translation, `Esc` to cancel; `Ctrl+A` for full screen, `,` / `.` to cycle previous capture regions; before selecting, press `Shift` to toggle color format (RGB / HEX) and `C` to copy color.
+- **During capture**: Double-click / `Enter` / `Ctrl+C` to copy, `Ctrl+S` to save, `Ctrl+Shift+S` to quick-save to `Pictures/SnipMacaron` (no dialog), `Ctrl+T` to pin, `Ctrl+L` for scrolling capture, `Ctrl+G` for screen recording, `Ctrl+R` for OCR, `Ctrl+E` for translation, `Esc` to cancel; `Ctrl+A` for full screen, `,` / `.` to cycle previous capture regions; before selecting, press `Shift` to toggle color format (RGB / HEX) and `C` to copy color.
 - **While annotating**: Scroll wheel adjusts stroke width (or selected shape's width), hold `Shift` for squares/circles and 45° snapping on lines/arrows, `Delete` removes selected shape.
 - On macOS, `Ctrl` above corresponds to `Command`; `F` keys may require holding `fn` depending on keyboard settings.
 - **Text tool**: `Enter` inserts a new line, `Ctrl+Enter` or clicking outside finishes editing, `Esc` cancels.
@@ -75,10 +75,10 @@ Images from the [Zhihu project showcase](https://zhuanlan.zhihu.com/p/2095581384
 ## Installation
 
 ### Windows
-Download `SnipMint-x.y.z-windows-x64.zip` from [Releases](https://github.com/wangchaozhi/SnipMint/releases), extract it, and run `SnipMint.exe`. Built-in auto-update downloads, replaces, and restarts the app automatically across all three platforms.
+Download `SnipMacaron-x.y.z-windows-x64.zip` from [Releases](https://github.com/wangchaozhi/SnipMacaron/releases), extract it, and run `SnipMacaron.exe`. Built-in auto-update downloads, replaces, and restarts the app automatically across all three platforms.
 
 ### macOS
-Download `SnipMint-x.y.z-macos-arm64.dmg` (macOS 14+, Apple Silicon) from [Releases](https://github.com/wangchaozhi/SnipMint/releases) and drag `SnipMint.app` into **Applications**.
+Download `SnipMacaron-x.y.z-macos-arm64.dmg` (macOS 14+, Apple Silicon) from [Releases](https://github.com/wangchaozhi/SnipMacaron/releases) and drag `SnipMacaron.app` into **Applications**.
 Because newer ONNX Runtime releases no longer provide Intel macOS binaries, Intel builds are discontinued starting from `0.2.41` (`0.2.40` and earlier universal builds will not auto-update to arm64 and require a one-time manual download).
 
 The app is signed with a consistent self-signed certificate (`SnapPin Release`), so on first launch you may need to allow it under **System Settings > Privacy & Security**; granted permissions persist across future upgrades. Two permissions are used:
@@ -86,7 +86,7 @@ The app is signed with a consistent self-signed certificate (`SnapPin Release`),
 - **Accessibility**: Optional; used for scroll-wheel throttling during scrolling capture.
 
 ### Linux
-Download `SnipMint-x.y.z-linux-x86_64.AppImage`, run `chmod +x`, and launch it. Auto-update replaces the AppImage in place. Support varies between X11 and Wayland:
+Download `SnipMacaron-x.y.z-linux-x86_64.AppImage`, run `chmod +x`, and launch it. Auto-update replaces the AppImage in place. Support varies between X11 and Wayland:
 
 | Feature | X11 | Wayland |
 |---|---|---|
@@ -98,7 +98,7 @@ Download `SnipMint-x.y.z-linux-x86_64.AppImage`, run `chmod +x`, and launch it. 
 | Free pin positioning | ✅ | ⚠️ Initial position decided by compositor; draggable afterward |
 | Offline OCR | ✅ | ✅ |
 
-On Wayland, bind custom keyboard shortcuts in your desktop settings to `/path/to/SnipMint.AppImage <action>`, where `<action>` can be `capture`, `record_capture`, `ocr_capture`, `translate_capture`, `pin_clipboard`, `toggle_pins`, or `history`.
+On Wayland, bind custom keyboard shortcuts in your desktop settings to `/path/to/SnipMacaron.AppImage <action>`, where `<action>` can be `capture`, `record_capture`, `ocr_capture`, `translate_capture`, `pin_clipboard`, `toggle_pins`, or `history`.
 
 ## Building from Source
 
@@ -116,7 +116,7 @@ ctest --test-dir build -C Release
 brew install qt cmake ninja
 cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$(brew --prefix qt)
 cmake --build build
-open build/SnipMint.app
+open build/SnipMacaron.app
 ```
 
 To keep macOS Screen Recording and Accessibility permissions valid across local rebuilds, sign with a fixed local identity:

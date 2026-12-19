@@ -44,25 +44,25 @@ jobs:
         shell: pwsh
         run: |
           $v = '${{ steps.ver.outputs.version }}'
-          $dir = 'dist/SnipMint'
+          $dir = 'dist/SnipMacaron'
           New-Item -ItemType Directory $dir | Out-Null
-          Copy-Item build/Release/SnipMint.exe $dir
+          Copy-Item build/Release/SnipMacaron.exe $dir
           # 文字识别用的 ONNX Runtime（构建时已复制到 exe 旁边）
           Copy-Item build/Release/onnxruntime.dll $dir
           # 文字识别模型（构建时已复制到 exe 旁边的 ocr/）
           Copy-Item build/Release/ocr $dir -Recurse
-          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime "$dir/SnipMint.exe"
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime "$dir/SnipMacaron.exe"
           # 直接附带 VC++ 运行库，免去用户安装 vc_redist
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT\*.dll" | Copy-Item -Destination $dir
           # 发布包标记：有它自动更新才会覆盖安装目录
-          New-Item -ItemType File "$dir/snipmint.portable" | Out-Null
-          Compress-Archive -Path $dir -DestinationPath "SnipMint-$v-windows-x64.zip"
+          New-Item -ItemType File "$dir/snipmacaron.portable" | Out-Null
+          Compress-Archive -Path $dir -DestinationPath "SnipMacaron-$v-windows-x64.zip"
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: SnipMint-*-windows-x64.zip
+          path: SnipMacaron-*-windows-x64.zip
 
   macos:
     runs-on: macos-latest
@@ -122,27 +122,27 @@ jobs:
       - name: Package
         run: |
           v='${{ steps.ver.outputs.version }}'
-          macdeployqt build/SnipMint.app
+          macdeployqt build/SnipMacaron.app
           # 发布包标记：有它自动更新才会替换 .app；必须在签名之前放入，否则会破坏签名
-          mkdir -p build/SnipMint.app/Contents/Resources && touch build/SnipMint.app/Contents/Resources/snipmint.portable
+          mkdir -p build/SnipMacaron.app/Contents/Resources && touch build/SnipMacaron.app/Contents/Resources/snipmacaron.portable
           # 不是苹果开发者证书，首次打开仍需在“隐私与安全性”里允许
           identity=-
           if security find-identity -p codesigning | grep -q '"SnapPin Release"'; then identity="SnapPin Release"; fi
-          codesign --force --deep --sign "$identity" build/SnipMint.app
-          codesign -d -r- build/SnipMint.app
+          codesign --force --deep --sign "$identity" build/SnipMacaron.app
+          codesign -d -r- build/SnipMacaron.app
           # 生成可拖拽安装到「应用程序」的 DMG
           dmg_root="$RUNNER_TEMP/dmg_root"
           rm -rf "$dmg_root"
           mkdir -p "$dmg_root"
-          ditto build/SnipMint.app "$dmg_root/SnipMint.app"
+          ditto build/SnipMacaron.app "$dmg_root/SnipMacaron.app"
           ln -s /Applications "$dmg_root/Applications"
-          hdiutil create -volname "SnipMint" -srcfolder "$dmg_root" -ov -format UDZO "SnipMint-$v-macos-arm64.dmg"
+          hdiutil create -volname "SnipMacaron" -srcfolder "$dmg_root" -ov -format UDZO "SnipMacaron-$v-macos-arm64.dmg"
           rm -rf "$dmg_root"
 
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: SnipMint-*-macos-arm64.dmg
+          path: SnipMacaron-*-macos-arm64.dmg
 
   linux:
     # 在较老的系统上构建，AppImage 才能在更多发行版上运行（glibc 向后兼容）
@@ -190,7 +190,7 @@ jobs:
         run: |
           v='${{ steps.ver.outputs.version }}'
           DESTDIR=AppDir cmake --install build
-          test -f AppDir/usr/share/snipmint/ocr/det.onnx && test -f AppDir/usr/share/snipmint/ocr/rec.onnx
+          test -f AppDir/usr/share/snipmacaron/ocr/det.onnx && test -f AppDir/usr/share/snipmacaron/ocr/rec.onnx
           base=https://github.com/linuxdeploy
           wget -q $base/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q $base/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
@@ -199,12 +199,12 @@ jobs:
           # Qt 6.12 起 Wayland 客户端并入 qtbase，平台插件合并为 libqwayland.so
           EXTRA_PLATFORM_PLUGINS=libqwayland.so \
             ./linuxdeploy-x86_64.AppImage --appdir AppDir --plugin qt --output appimage
-          mv SnipMint-*.AppImage "SnipMint-$v-linux-x86_64.AppImage"
+          mv SnipMacaron-*.AppImage "SnipMacaron-$v-linux-x86_64.AppImage"
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: SnipMint-*-linux-x86_64.AppImage
+          path: SnipMacaron-*-linux-x86_64.AppImage
 
   release:
     needs: [windows, macos, linux]
@@ -280,7 +280,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            SnipMint-*.zip
-            SnipMint-*.dmg
-            SnipMint-*.AppImage
+            SnipMacaron-*.zip
+            SnipMacaron-*.dmg
+            SnipMacaron-*.AppImage
           body_path: release_notes.md

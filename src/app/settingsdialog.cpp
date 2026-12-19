@@ -100,9 +100,12 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, const ActionRegistry
     , m_historyDir(historyDir)
     , m_autostartChecked(autostartEnabled())
 {
+    setWindowFlags((windowFlags() | Qt::CustomizeWindowHint | Qt::WindowTitleHint | Qt::WindowCloseButtonHint)
+                   & ~Qt::WindowMaximizeButtonHint & ~Qt::WindowFullscreenButtonHint);
     setMinimumWidth(460);
 
     m_rootLayout = new QVBoxLayout(this);
+    m_rootLayout->setSizeConstraint(QLayout::SetFixedSize);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     m_okBtn = buttons->button(QDialogButtonBox::Ok);
     m_cancelBtn = buttons->button(QDialogButtonBox::Cancel);
@@ -123,7 +126,7 @@ void SettingsDialog::rebuildUi()
     }
     m_hotkeyEdits.clear();
 
-    setWindowTitle(tr("设置 - SnipMint"));
+    setWindowTitle(tr("设置 - SnipMacaron"));
     if (m_okBtn)
         m_okBtn->setText(tr("确定"));
     if (m_cancelBtn)
@@ -243,7 +246,7 @@ QWidget* SettingsDialog::createGeneralPage(const QString& historyDir)
 
     m_quickDir = new QLineEdit(m_settings.quickSaveDir, save);
     m_quickDir->setPlaceholderText(QDir::toNativeSeparators(
-        QDir(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)).filePath(QStringLiteral("SnipMint"))));
+        QDir(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)).filePath(QStringLiteral("SnipMacaron"))));
     auto* browse = new QPushButton(tr("浏览…"), save);
     connect(browse, &QPushButton::clicked, this, [this] {
         const QString dir = QFileDialog::getExistingDirectory(this, tr("快速保存目录"), m_quickDir->text());
