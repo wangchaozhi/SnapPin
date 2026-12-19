@@ -22,10 +22,10 @@ struct AppSettings {
     QString language = QStringLiteral("auto");   // 界面语言：auto（跟随系统）/ zh / en / ja
 
     // 保存：文件名格式里 $...$ 之间按日期时间格式替换（与 Snipaste 相同的写法）
-    QString fileNamePattern = QStringLiteral("SnipMint_$yyyyMMdd_HHmmss$");
+    QString fileNamePattern = QStringLiteral("SnipMacaron_$yyyyMMdd_HHmmss$");
     QString saveFormat = QStringLiteral("png"); // png 或 jpg
     int jpgQuality = 90;
-    QString quickSaveDir; // 空表示默认的“图片/SnipMint”
+    QString quickSaveDir; // 空表示默认的“图片/SnipMacaron”
 
     // 翻译：system 是 macOS 系统翻译（本机离线），openai 是 OpenAI 兼容的在线接口。API Key 存在系统钥匙串里，不在这里
 #ifdef Q_OS_MACOS

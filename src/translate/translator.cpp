@@ -75,7 +75,7 @@ bool Translator::askConsent(QWidget* parent)
     const QString host = m_engine->remoteHost();
     if (host.isEmpty() || hostConsented(host))
         return true;
-    QMessageBox box(QMessageBox::Information, tr("在线翻译 - SnipMint"),
+    QMessageBox box(QMessageBox::Information, tr("在线翻译 - SnipMacaron"),
                     tr("翻译时，从截图里识别出的文字会发送到 %1（%2）。").arg(host, m_engine->name()),
                     QMessageBox::NoButton, parent);
     box.setInformativeText(tr("截图本身不会上传，只发送文字。文字可能包含你屏幕上的隐私信息，"

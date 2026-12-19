@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 # 发布构建由 CI 根据 tag（v1.2.3）传入版本号
 set(SNAPPIN_VERSION "1.1.0" CACHE STRING "Application version")
 # 自动更新从这个仓库的 GitHub Releases 获取新版本
-set(SNAPPIN_GITHUB_REPO "wangchaozhi/SnipMint" CACHE STRING "owner/repo for update checks")
+set(SNAPPIN_GITHUB_REPO "wangchaozhi/SnipMacaron" CACHE STRING "owner/repo for update checks")
 # 版本号错了自动更新会反复提示，宁可构建失败
 if(NOT SNAPPIN_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
     message(FATAL_ERROR "SNAPPIN_VERSION must look like 1.2.3, got '${SNAPPIN_VERSION}'")
@@ -12,7 +12,7 @@ endif()
 # ScreenCaptureKit 的截图接口需要 macOS 14；必须在 project() 之前设置
 set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "Minimum macOS version")
 
-project(SnipMint VERSION ${SNAPPIN_VERSION} LANGUAGES CXX)
+project(SnipMacaron VERSION ${SNAPPIN_VERSION} LANGUAGES CXX)
 if(APPLE)
     enable_language(OBJCXX)
 endif()
@@ -213,18 +213,18 @@ if(APPLE)
     set(APP_OCR_MODELS ${OCR_MODELS})
     set_source_files_properties(${OCR_MODELS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/ocr)
 endif()
-qt_add_executable(SnipMint WIN32 MACOSX_BUNDLE ${CORE_SOURCES} ${PLATFORM_SOURCES} ${APP_ICON_SOURCES} ${APP_OCR_MODELS})
+qt_add_executable(SnipMacaron WIN32 MACOSX_BUNDLE ${CORE_SOURCES} ${PLATFORM_SOURCES} ${APP_ICON_SOURCES} ${APP_OCR_MODELS})
 if(NOT APPLE)
-    snappin_copy_ocr_models(SnipMint)
+    snappin_copy_ocr_models(SnipMacaron)
 endif()
-snappin_deploy_ort(SnipMint)
+snappin_deploy_ort(SnipMacaron)
 
-target_include_directories(SnipMint PRIVATE src)
-target_compile_definitions(SnipMint PRIVATE
+target_include_directories(SnipMacaron PRIVATE src)
+target_compile_definitions(SnipMacaron PRIVATE
     APP_VERSION="${PROJECT_VERSION}"
     SNAPPIN_GITHUB_REPO="${SNAPPIN_GITHUB_REPO}"
 )
-target_link_libraries(SnipMint PRIVATE Qt6::Widgets Qt6::Network snappin_ocr)
+target_link_libraries(SnipMacaron PRIVATE Qt6::Widgets Qt6::Network snappin_ocr)
 
 # macOS 系统翻译：Translation 框架只有 Swift 接口。按每个架构用 swiftc 编成静态库再 lipo 合并
 # （CMake 的 Swift 支持在 Ninja + 多架构下不可用）。Translation 框架弱链接，macOS 14、15 上照样能启动
@@ -253,13 +253,13 @@ if(APPLE)
         COMMAND lipo -create ${_swift_libs} -output ${SWIFT_TRANSLATE_LIB}
         DEPENDS ${_swift_libs} VERBATIM)
     add_custom_target(snappin_systemtranslate DEPENDS ${SWIFT_TRANSLATE_LIB})
-    add_dependencies(SnipMint snappin_systemtranslate)
+    add_dependencies(SnipMacaron snappin_systemtranslate)
     # 链接 Swift 运行库：系统自带的在 SDK 的 usr/lib/swift，兼容库在工具链里
     execute_process(COMMAND xcrun --show-sdk-path OUTPUT_VARIABLE _sdk OUTPUT_STRIP_TRAILING_WHITESPACE)
     execute_process(COMMAND xcrun --find swiftc OUTPUT_VARIABLE _swiftc OUTPUT_STRIP_TRAILING_WHITESPACE)
     get_filename_component(_toolchain_bin ${_swiftc} DIRECTORY)
-    target_link_directories(SnipMint PRIVATE ${_sdk}/usr/lib/swift ${_toolchain_bin}/../lib/swift/macosx)
-    target_link_libraries(SnipMint PRIVATE ${SWIFT_TRANSLATE_LIB} "-weak_framework Translation"
+    target_link_directories(SnipMacaron PRIVATE ${_sdk}/usr/lib/swift ${_toolchain_bin}/../lib/swift/macosx)
+    target_link_libraries(SnipMacaron PRIVATE ${SWIFT_TRANSLATE_LIB} "-weak_framework Translation"
                           "-framework NaturalLanguage" "-framework SwiftUI" "-framework Security")
 endif()
 
@@ -312,36 +312,36 @@ if(SNAPPIN_BUILD_TESTS)
 endif()
 
 if(WIN32)
-    target_compile_definitions(SnipMint PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
-    target_link_libraries(SnipMint PRIVATE user32 gdi32 dwmapi d3d11 dxgi ole32 oleaut32 advapi32 mfplat mfreadwrite mfuuid)
+    target_compile_definitions(SnipMacaron PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(SnipMacaron PRIVATE user32 gdi32 dwmapi d3d11 dxgi ole32 oleaut32 advapi32 mfplat mfreadwrite mfuuid)
 endif()
 
 if(APPLE)
-    set_target_properties(SnipMint PROPERTIES
+    set_target_properties(SnipMacaron PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/resources/macos/Info.plist.in
-        MACOSX_BUNDLE_GUI_IDENTIFIER com.github.wangchaozhi.SnipMint
-        MACOSX_BUNDLE_BUNDLE_NAME SnipMint
+        MACOSX_BUNDLE_GUI_IDENTIFIER com.github.wangchaozhi.SnipMacaron
+        MACOSX_BUNDLE_BUNDLE_NAME SnipMacaron
         MACOSX_BUNDLE_ICON_FILE snappin.icns
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
         MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     )
-    target_compile_options(SnipMint PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+    target_compile_options(SnipMacaron PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
     # ONNX Runtime 放进 .app/Contents/Frameworks（必须在下面的签名之前）
-    set_target_properties(SnipMint PROPERTIES BUILD_RPATH "@executable_path/../Frameworks"
+    set_target_properties(SnipMacaron PROPERTIES BUILD_RPATH "@executable_path/../Frameworks"
                                               INSTALL_RPATH "@executable_path/../Frameworks")
-    add_custom_command(TARGET SnipMint POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:SnipMint>/Frameworks"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ORT_RUNTIME} "$<TARGET_BUNDLE_CONTENT_DIR:SnipMint>/Frameworks/"
+    add_custom_command(TARGET SnipMacaron POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:SnipMacaron>/Frameworks"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ORT_RUNTIME} "$<TARGET_BUNDLE_CONTENT_DIR:SnipMacaron>/Frameworks/"
         VERBATIM)
     # 系统权限（屏幕录制、辅助功能）跟签名绑定。默认的 ad-hoc 签名每次编译都会变，权限随之失效；
     # 本机开发时指定一个固定的签名身份（与发布版相同的自签名证书 "SnapPin Release"，开发版和安装版共用一条系统授权），授权一次即可长期有效
     set(SNAPPIN_CODESIGN_IDENTITY "" CACHE STRING "Code signing identity for local builds (keeps macOS permissions across rebuilds)")
     if(SNAPPIN_CODESIGN_IDENTITY)
-        add_custom_command(TARGET SnipMint POST_BUILD
-            COMMAND codesign --force --deep --sign "${SNAPPIN_CODESIGN_IDENTITY}" "$<TARGET_BUNDLE_DIR:SnipMint>"
+        add_custom_command(TARGET SnipMacaron POST_BUILD
+            COMMAND codesign --force --deep --sign "${SNAPPIN_CODESIGN_IDENTITY}" "$<TARGET_BUNDLE_DIR:SnipMacaron>"
             VERBATIM)
     endif()
-    target_link_libraries(SnipMint PRIVATE
+    target_link_libraries(SnipMacaron PRIVATE
         "-framework AppKit" "-framework ApplicationServices" "-framework Carbon"
         "-framework CoreGraphics" "-framework ScreenCaptureKit" "-framework ServiceManagement"
         "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
@@ -349,17 +349,17 @@ if(APPLE)
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_link_libraries(SnipMint PRIVATE Qt6::DBus PkgConfig::XCB)
-    install(TARGETS SnipMint RUNTIME DESTINATION bin)
+    target_link_libraries(SnipMacaron PRIVATE Qt6::DBus PkgConfig::XCB)
+    install(TARGETS SnipMacaron RUNTIME DESTINATION bin)
     # AppImage：linuxdeploy 按 RPATH 找到 lib/ 下的 ONNX Runtime 并打包进去
-    set_target_properties(SnipMint PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+    set_target_properties(SnipMacaron PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
     file(REAL_PATH ${ORT_RUNTIME} _ort_real) # libonnxruntime.so.1 是符号链接，安装它指向的文件
     install(FILES ${_ort_real} DESTINATION lib RENAME libonnxruntime.so.1)
-    install(FILES ${OCR_MODELS} DESTINATION share/snipmint/ocr)
-    install(FILES resources/linux/snipmint.desktop DESTINATION share/applications)
-    install(FILES resources/linux/snipmint.svg DESTINATION share/icons/hicolor/scalable/apps)
+    install(FILES ${OCR_MODELS} DESTINATION share/snipmacaron/ocr)
+    install(FILES resources/linux/snipmacaron.desktop DESTINATION share/applications)
+    install(FILES resources/linux/snipmacaron.svg DESTINATION share/icons/hicolor/scalable/apps)
     foreach(size 256 512)
         install(FILES resources/icons/png/snappin-${size}.png
-                DESTINATION share/icons/hicolor/${size}x${size}/apps RENAME snipmint.png)
+                DESTINATION share/icons/hicolor/${size}x${size}/apps RENAME snipmacaron.png)
     endforeach()
 endif()
