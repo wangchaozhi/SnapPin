@@ -259,17 +259,24 @@ jobs:
               else:
                   others.append(line)
 
+          commit_sections = []
+          if feats:
+              commit_sections.append("### ✨ Features\n" + "\n".join(f"- {c}" for c in feats))
+          if fixes:
+              commit_sections.append("### 🐛 Bug Fixes\n" + "\n".join(f"- {c}" for c in fixes))
+          if perfs:
+              commit_sections.append("### ⚡ Performance & Refactor\n" + "\n".join(f"- {c}" for c in perfs))
+          if others:
+              commit_sections.append("### 📝 Other Changes\n" + "\n".join(f"- {c}" for c in others))
+
           parts = []
           if custom_notes:
               parts.append(custom_notes)
-          if feats:
-              parts.append("### ✨ Features\n" + "\n".join(f"- {c}" for c in feats))
-          if fixes:
-              parts.append("### 🐛 Bug Fixes\n" + "\n".join(f"- {c}" for c in fixes))
-          if perfs:
-              parts.append("### ⚡ Performance & Refactor\n" + "\n".join(f"- {c}" for c in perfs))
-          if others:
-              parts.append("### 📝 Other Changes\n" + "\n".join(f"- {c}" for c in others))
+              if commit_sections:
+                  details_body = "\n\n".join(commit_sections)
+                  parts.append(f"<details>\n<summary>Detailed Commits</summary>\n\n{details_body}\n\n</details>")
+          else:
+              parts.extend(commit_sections)
           if prev:
               parts.append(f"**Full Changelog**: https://github.com/{repo}/compare/{prev}...{tag}")
 
