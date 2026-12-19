@@ -33,6 +33,7 @@ private:
     };
 
     bool flushPending();
+    void writeHeader(const std::array<uint8_t, 256 * 3>* globalPalette, int palBits);
     bool writeImageBlock(const QImage& curr, const QImage& prev, int delayMs);
     void writeLzw(const std::vector<uint8_t>& indices, int minCodeSize);
 
@@ -43,6 +44,7 @@ private:
     int m_deltaTol = 3;
     int m_minDelayMs = 20;
     bool m_opened = false;
+    bool m_headerWritten = false;
     int m_frameCount = 0;
     QString m_error;
 
@@ -54,6 +56,7 @@ private:
     // 复用首帧调色板（避免每帧重复写调色板头并稳定颜色索引）；仅当新帧出现大量新色时才写局部调色板
     bool m_hasSharedPalette = false;
     int m_sharedPalBits = 8;
+    int m_sharedColorCount = 0;
     std::array<uint8_t, 256 * 3> m_sharedPalette{};
     std::vector<uint8_t> m_sharedLut;
 };

@@ -1,6 +1,7 @@
 #include "gifencoder.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstring>
 
@@ -27,6 +28,13 @@ struct HistBin {
     uint16_t idx;
     uint32_t count;
     uint8_t r, g, b;
+};
+
+struct HistAccum {
+    uint32_t count = 0;
+    uint64_t sumR = 0;
+    uint64_t sumG = 0;
+    uint64_t sumB = 0;
 };
 
 struct ColorBox {
@@ -72,29 +80,30 @@ struct ColorBox {
     }
 };
 
-// 构建 256 色调色板（索引 255 预留透明）和 15-bit RGB -> 调色板索引 LUT
-void buildPalette(const uint32_t hist[kHistSize], int maxColors, std::array<uint8_t, 256 * 3>& palette,
-                  std::vector<uint8_t>& lut)
+// 构建自适应调色板（索引 palEntries-1 预留透明）和 15-bit RGB -> 调色板索引 LUT（未出现色标记为 0xFF）
+int buildPalette(const std::vector<HistAccum>& hist, int maxColors, std::array<uint8_t, 256 * 3>& palette,
+                 std::vector<uint8_t>& lut)
 {
     palette.fill(0);
-    lut.assign(kHistSize, 0);
+    lut.assign(kHistSize, 0xFF);
 
     std::vector<HistBin> bins;
     bins.reserve(4096);
     for (int i = 0; i < kHistSize; ++i) {
-        if (hist[i] == 0)
+        const auto& h = hist[size_t(i)];
+        if (h.count == 0)
             continue;
         HistBin b;
         b.idx = uint16_t(i);
-        b.count = hist[i];
-        b.r = uint8_t(((i >> 10) & 31) * 8 + 4);
-        b.g = uint8_t(((i >> 5) & 31) * 8 + 4);
-        b.b = uint8_t((i & 31) * 8 + 4);
+        b.count = h.count;
+        b.r = uint8_t(h.sumR / h.count);
+        b.g = uint8_t(h.sumG / h.count);
+        b.b = uint8_t(h.sumB / h.count);
         bins.push_back(b);
     }
 
     if (bins.empty())
-        return;
+        return 0;
 
     std::vector<ColorBox> boxes;
     boxes.reserve(size_t(maxColors));
@@ -176,6 +185,37 @@ void buildPalette(const uint32_t hist[kHistSize], int maxColors, std::array<uint
             palette[size_t(i) * 3 + 2] = uint8_t(sb / cnt);
         }
     }
+    return int(boxes.size());
+}
+
+// O(1) 查表，未命中时在调色板有效色项中找最近色并缓存，避免新颜色误落到索引 0 导致泛白/偏色
+uint8_t lookupOrNearest(std::vector<uint8_t>& lut, const std::array<uint8_t, 256 * 3>& pal, int colorCount, int hIdx,
+                        QRgb px)
+{
+    uint8_t cached = lut[size_t(hIdx)];
+    if (cached != 0xFF)
+        return cached;
+    if (colorCount <= 0)
+        return 0;
+    const int r = (px >> 16) & 0xff;
+    const int g = (px >> 8) & 0xff;
+    const int b = px & 0xff;
+    int bestIdx = 0;
+    int bestDist = INT_MAX;
+    for (int i = 0; i < colorCount; ++i) {
+        const int dr = r - int(pal[size_t(i) * 3 + 0]);
+        const int dg = g - int(pal[size_t(i) * 3 + 1]);
+        const int db = b - int(pal[size_t(i) * 3 + 2]);
+        const int d = dr * dr + dg * dg + db * db;
+        if (d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+            if (d == 0)
+                break;
+        }
+    }
+    lut[size_t(hIdx)] = uint8_t(bestIdx);
+    return uint8_t(bestIdx);
 }
 
 void writeU16(QFile& f, uint16_t v)
@@ -213,18 +253,38 @@ bool GifEncoder::open(const QString& filePath, int width, int height, int maxCol
     m_deltaTol = qBound(0, deltaTol, 24);
     m_minDelayMs = qBound(20, minDelayMs, 500);
     m_frameCount = 0;
+    m_headerWritten = false;
     m_hasPending = false;
     m_hasSharedPalette = false;
+    m_sharedColorCount = 0;
     m_lastWritten = QImage();
     m_error.clear();
 
-    // GIF89a 文件头 + 逻辑屏幕描述符（无全局调色板，每帧自带 256 色局部调色板）
+    m_opened = true;
+    return true;
+}
+
+void GifEncoder::writeHeader(const std::array<uint8_t, 256 * 3>* globalPalette, int palBits)
+{
+    if (m_headerWritten)
+        return;
+    m_headerWritten = true;
+
+    // GIF89a 文件头 + 逻辑屏幕描述符（首帧调色板写入全局调色板，兼顾 Windows 照片/WIC 兼容性并减小体积）
     m_file.write("GIF89a", 6);
-    writeU16(m_file, uint16_t(width));
-    writeU16(m_file, uint16_t(height));
-    const uint8_t packed = 0x70; // GCTF=0, ColorRes=7 (8-bit), Sort=0, Size=0
-    const uint8_t screenTail[3] = {packed, 0, 0};
-    m_file.write(reinterpret_cast<const char*>(screenTail), 3);
+    writeU16(m_file, uint16_t(m_width));
+    writeU16(m_file, uint16_t(m_height));
+    if (globalPalette) {
+        const uint8_t packed = uint8_t(0x80 | 0x70 | (palBits - 1)); // GCTF=1, ColorRes=7, Sort=0, Size=palBits-1
+        const uint8_t screenTail[3] = {packed, 0, 0};
+        m_file.write(reinterpret_cast<const char*>(screenTail), 3);
+        const int palEntries = 1 << palBits;
+        m_file.write(reinterpret_cast<const char*>(globalPalette->data()), qint64(palEntries * 3));
+    } else {
+        const uint8_t packed = 0x70;
+        const uint8_t screenTail[3] = {packed, 0, 0};
+        m_file.write(reinterpret_cast<const char*>(screenTail), 3);
+    }
 
     // NETSCAPE2.0 扩展块：无限循环播放
     const uint8_t loopExt[19] = {
@@ -234,9 +294,6 @@ bool GifEncoder::open(const QString& filePath, int width, int height, int maxCol
         0x00
     };
     m_file.write(reinterpret_cast<const char*>(loopExt), sizeof(loopExt));
-
-    m_opened = true;
-    return true;
 }
 
 bool GifEncoder::addFrame(const QImage& frameIn, int delayMs)
@@ -342,9 +399,9 @@ bool GifEncoder::writeImageBlock(const QImage& curr, const QImage& prev, int del
         return histIndex((px >> 16) & 0xff, (px >> 8) & 0xff, px & 0xff);
     };
 
-    // 检查是否可直接复用首帧的共享调色板（避免颜色闪烁并减小每帧开销）
+    // 检查是否可直接复用全局共享调色板（避免颜色闪烁并减小每帧开销）
     bool reuseShared = false;
-    if (m_hasSharedPalette && m_sharedPalBits == palBits) {
+    if (m_hasSharedPalette && m_sharedPalBits == palBits && m_sharedColorCount > 0) {
         int changed = 0;
         int mismatch = 0;
         for (int y = y0; y <= y1; ++y) {
@@ -354,7 +411,8 @@ bool GifEncoder::writeImageBlock(const QImage& curr, const QImage& prev, int del
                 if (lp && rgbMaxDiff(lc[x], lp[x]) <= m_deltaTol)
                     continue;
                 ++changed;
-                const uint8_t idx = m_sharedLut[size_t(quantHistIdx(lc[x]))];
+                const uint8_t idx =
+                    lookupOrNearest(m_sharedLut, m_sharedPalette, m_sharedColorCount, quantHistIdx(lc[x]), lc[x]);
                 const QRgb palRgb = qRgb(m_sharedPalette[size_t(idx) * 3],
                                          m_sharedPalette[size_t(idx) * 3 + 1],
                                          m_sharedPalette[size_t(idx) * 3 + 2]);
@@ -368,30 +426,46 @@ bool GifEncoder::writeImageBlock(const QImage& curr, const QImage& prev, int del
     std::array<uint8_t, 256 * 3> localPalette;
     std::vector<uint8_t> localLut;
     const auto* activePalette = &localPalette;
-    const auto* activeLut = &localLut;
+    auto* activeLut = &localLut;
+    int activeColorCount = 0;
+    bool useGlobalTable = false;
 
     if (reuseShared) {
         activePalette = &m_sharedPalette;
         activeLut = &m_sharedLut;
+        activeColorCount = m_sharedColorCount;
+        useGlobalTable = true;
     } else {
-        std::vector<uint32_t> hist(kHistSize, 0);
+        std::vector<HistAccum> hist(kHistSize);
         for (int y = y0; y <= y1; ++y) {
             const auto* lc = reinterpret_cast<const QRgb*>(curr.constScanLine(y));
             const auto* lp = hasPrev ? reinterpret_cast<const QRgb*>(prev.constScanLine(y)) : nullptr;
             for (int x = x0; x <= x1; ++x) {
                 if (lp && rgbMaxDiff(lc[x], lp[x]) <= m_deltaTol)
                     continue;
-                ++hist[size_t(quantHistIdx(lc[x]))];
+                auto& acc = hist[size_t(quantHistIdx(lc[x]))];
+                ++acc.count;
+                acc.sumR += (lc[x] >> 16) & 0xff;
+                acc.sumG += (lc[x] >> 8) & 0xff;
+                acc.sumB += lc[x] & 0xff;
             }
         }
-        buildPalette(hist.data(), usableColors, localPalette, localLut);
+        activeColorCount = buildPalette(hist, usableColors, localPalette, localLut);
         if (!m_hasSharedPalette) {
             m_sharedPalette = localPalette;
             m_sharedLut = localLut;
             m_sharedPalBits = palBits;
+            m_sharedColorCount = activeColorCount;
             m_hasSharedPalette = true;
+            writeHeader(&m_sharedPalette, palBits);
+            activePalette = &m_sharedPalette;
+            activeLut = &m_sharedLut;
+            useGlobalTable = true;
         }
     }
+
+    if (!m_headerWritten)
+        writeHeader(nullptr, palBits);
 
     std::vector<uint8_t> indices(size_t(rw) * size_t(rh));
     for (int y = 0; y < rh; ++y) {
@@ -403,7 +477,7 @@ bool GifEncoder::writeImageBlock(const QImage& curr, const QImage& prev, int del
             if (lp && rgbMaxDiff(px, lp[x0 + x]) <= m_deltaTol) {
                 dst[x] = transparentIdx;
             } else {
-                dst[x] = (*activeLut)[size_t(quantHistIdx(px))];
+                dst[x] = lookupOrNearest(*activeLut, *activePalette, activeColorCount, quantHistIdx(px), px);
             }
         }
     }
@@ -420,16 +494,17 @@ bool GifEncoder::writeImageBlock(const QImage& curr, const QImage& prev, int del
     };
     m_file.write(reinterpret_cast<const char*>(gce), sizeof(gce));
 
-    // Image Descriptor + 动态大小局部调色板（32 / 64 / 128 / 256 色）
+    // Image Descriptor：复用全局调色板时 LCTF=0，仅新色较多时写入局部调色板
     const uint8_t imgSep = 0x2C;
     m_file.write(reinterpret_cast<const char*>(&imgSep), 1);
     writeU16(m_file, uint16_t(x0));
     writeU16(m_file, uint16_t(y0));
     writeU16(m_file, uint16_t(rw));
     writeU16(m_file, uint16_t(rh));
-    const uint8_t imgPacked = uint8_t(0x80 | (palBits - 1)); // LCTF=1, Interlace=0, Sort=0, Size=palBits-1
+    const uint8_t imgPacked = useGlobalTable ? uint8_t(0x00) : uint8_t(0x80 | (palBits - 1));
     m_file.write(reinterpret_cast<const char*>(&imgPacked), 1);
-    m_file.write(reinterpret_cast<const char*>(activePalette->data()), qint64(palEntries * 3));
+    if (!useGlobalTable)
+        m_file.write(reinterpret_cast<const char*>(activePalette->data()), qint64(palEntries * 3));
 
     writeLzw(indices, palBits);
     return m_file.error() == QFile::NoError;
@@ -534,6 +609,8 @@ bool GifEncoder::close()
     if (!m_opened)
         return true;
     const bool ok = flushPending();
+    if (!m_headerWritten)
+        writeHeader(nullptr, 8);
     const uint8_t trailer = 0x3B;
     m_file.write(reinterpret_cast<const char*>(&trailer), 1);
     m_file.flush();
