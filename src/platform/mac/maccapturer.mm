@@ -13,7 +13,9 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
+#include <memory>
 #include <mutex>
 
 namespace {
@@ -103,17 +105,37 @@ struct MacScreenCapturer::Impl {
         config.captureResolution = SCCaptureResolutionBest;
         config.colorSpaceName = kCGColorSpaceSRGB;
 
-        __block CGImageRef result = nullptr;
+        struct CaptureState {
+            std::mutex mutex;
+            bool timedOut = false;
+            CGImageRef image = nullptr;
+        };
+        auto state = std::make_shared<CaptureState>();
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
         [SCScreenshotManager captureImageWithFilter:filter
                                       configuration:config
                                   completionHandler:^(CGImageRef image, NSError*) {
-                                      if (image)
-                                          result = CGImageRetain(image);
+                                      if (image) {
+                                          std::lock_guard<std::mutex> lock(state->mutex);
+                                          if (!state->timedOut)
+                                              state->image = CGImageRetain(image);
+                                      }
                                       dispatch_semaphore_signal(done);
                                   }];
-        if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, kTimeoutNs)) != 0)
-            return {}; // 超时：回调晚到时 result 泄漏一帧，可以接受
+        const bool timedOut = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, kTimeoutNs)) != 0;
+        CGImageRef result = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (timedOut)
+                state->timedOut = true;
+            result = state->image;
+            state->image = nullptr;
+        }
+        if (timedOut) {
+            if (result)
+                CGImageRelease(result);
+            return {};
+        }
         if (!result)
             return {};
         QImage image = toImage(result);
@@ -154,19 +176,39 @@ QPixmap MacScreenCapturer::grab(QScreen* screen)
     return pixmap;
 }
 
+namespace {
+
+struct RegionStreamState {
+    std::mutex mutex;
+    std::function<void(QImage)> callback;
+    std::atomic<bool> active{false};
+};
+
+} // namespace
+
 @interface SnapPinRegionStreamOutput : NSObject <SCStreamOutput>
-@property (nonatomic, assign) std::mutex* mutex;
-@property (nonatomic, assign) std::function<void(QImage)>* callback;
-@property (nonatomic, assign) bool* active;
+- (instancetype)initWithState:(std::shared_ptr<RegionStreamState>)state;
 @end
 
-@implementation SnapPinRegionStreamOutput
+@implementation SnapPinRegionStreamOutput {
+    std::shared_ptr<RegionStreamState> _state;
+}
+
+- (instancetype)initWithState:(std::shared_ptr<RegionStreamState>)state
+{
+    self = [super init];
+    if (self)
+        _state = std::move(state);
+    return self;
+}
 
 - (void)stream:(SCStream*)stream
     didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer
                    ofType:(SCStreamOutputType)type
 {
     Q_UNUSED(stream)
+    if (!_state || !_state->active.load(std::memory_order_acquire))
+        return;
     if (type != SCStreamOutputTypeScreen || !CMSampleBufferIsValid(sampleBuffer))
         return;
 
@@ -212,10 +254,10 @@ QPixmap MacScreenCapturer::grab(QScreen* screen)
 
     std::function<void(QImage)> cb;
     {
-        std::lock_guard<std::mutex> lock(*_mutex);
-        if (!*_active || !*_callback)
+        std::lock_guard<std::mutex> lock(_state->mutex);
+        if (!_state->active.load(std::memory_order_relaxed) || !_state->callback)
             return;
-        cb = *_callback;
+        cb = _state->callback;
     }
     cb(std::move(img));
 }
@@ -285,16 +327,14 @@ public:
         config.captureResolution = SCCaptureResolutionBest;
         config.colorSpaceName = kCGColorSpaceSRGB;
 
+        m_state = std::make_shared<RegionStreamState>();
         {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_callback = std::move(onFrame);
-            m_active = true;
+            std::lock_guard<std::mutex> lock(m_state->mutex);
+            m_state->callback = std::move(onFrame);
+            m_state->active.store(true, std::memory_order_release);
         }
 
-        m_output = [[SnapPinRegionStreamOutput alloc] init];
-        m_output.mutex = &m_mutex;
-        m_output.callback = &m_callback;
-        m_output.active = &m_active;
+        m_output = [[SnapPinRegionStreamOutput alloc] initWithState:m_state];
 
         m_queue = dispatch_queue_create("com.snappin.scrollstream", DISPATCH_QUEUE_SERIAL);
         m_stream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:nil];
@@ -321,12 +361,14 @@ public:
 
     void stop() override
     {
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_active = false;
-            m_callback = nullptr;
+        if (m_state) {
+            std::lock_guard<std::mutex> lock(m_state->mutex);
+            m_state->active.store(false, std::memory_order_release);
+            m_state->callback = nullptr;
         }
         if (m_stream) {
+            if (m_output)
+                [m_stream removeStreamOutput:m_output type:SCStreamOutputTypeScreen error:nil];
             dispatch_semaphore_t stopDone = dispatch_semaphore_create(0);
             [m_stream stopCaptureWithCompletionHandler:^(NSError*) {
                 dispatch_semaphore_signal(stopDone);
@@ -336,6 +378,7 @@ public:
         }
         m_output = nil;
         m_queue = nil;
+        m_state.reset();
     }
 
 private:
@@ -344,9 +387,7 @@ private:
     qreal m_dpr;
     int m_fps;
     bool m_showCursor = false;
-    std::mutex m_mutex;
-    std::function<void(QImage)> m_callback;
-    bool m_active = false;
+    std::shared_ptr<RegionStreamState> m_state;
     SCStream* m_stream = nil;
     SnapPinRegionStreamOutput* m_output = nil;
     dispatch_queue_t m_queue = nil;

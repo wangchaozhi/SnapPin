@@ -122,6 +122,8 @@ DxgiScreenCapturer::~DxgiScreenCapturer() = default;
 
 QPixmap DxgiScreenCapturer::grab(QScreen* screen)
 {
+    if (!screen)
+        return {};
     const HMONITOR monitor = monitorHandle(screen);
     if (!monitor)
         return {};
@@ -191,6 +193,12 @@ QPixmap DxgiScreenCapturer::grab(QScreen* screen)
             ok = desc.Format == (out->hdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_B8G8R8A8_UNORM);
         }
         ok = ok && info.LastPresentTime.QuadPart != 0; // 只有鼠标变化的帧不更新缓存
+        if (ok && out->staging) {
+            D3D11_TEXTURE2D_DESC sd{};
+            out->staging->GetDesc(&sd);
+            if (sd.Width != desc.Width || sd.Height != desc.Height || sd.Format != desc.Format)
+                out->staging.Reset();
+        }
         if (ok && !out->staging) {
             D3D11_TEXTURE2D_DESC sd = desc;
             sd.Usage = D3D11_USAGE_STAGING;
@@ -204,6 +212,9 @@ QPixmap DxgiScreenCapturer::grab(QScreen* screen)
         }
         if (ok)
             out->context->CopyResource(out->staging.Get(), texture.Get());
+        // DXGI 契约要求在 ReleaseFrame() 之前释放从 AcquireNextFrame 取得的接口引用
+        texture.Reset();
+        resource.Reset();
         out->duplication->ReleaseFrame();
 
         D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -227,8 +238,15 @@ QPixmap DxgiScreenCapturer::grab(QScreen* screen)
         break;
     }
 
-    if (!out || out->lastFrame.isNull() || out->lastFrame.size() != physicalScreenRect(screen).size())
+    if (!out || out->lastFrame.isNull())
         return {};
+    if (out->lastFrame.size() != physicalScreenRect(screen).size()) {
+        // 分辨率或旋转状态已变但尚未收到 ACCESS_LOST：移除过期会话，避免后续超时一直命中旧尺寸
+        m_outputs.erase(std::remove_if(m_outputs.begin(), m_outputs.end(),
+                                       [out](const OutputPtr& o) { return o.get() == out; }),
+                        m_outputs.end());
+        return {};
+    }
     QPixmap pixmap = QPixmap::fromImage(out->lastFrame);
     pixmap.setDevicePixelRatio(screen->devicePixelRatio());
     return pixmap;

@@ -120,9 +120,20 @@ public:
             img = img.scaled(m_width, m_height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 
         @autoreleasepool {
+            if (m_writer.status != AVAssetWriterStatusWriting) {
+                m_error = m_writer.error ? QString::fromNSString(m_writer.error.localizedDescription)
+                                         : QStringLiteral("写入视频帧失败");
+                return false;
+            }
             // 等待编码器就绪（短暂自旋，防止丢帧）
-            for (int i = 0; i < 40 && !m_input.readyForMoreMediaData; ++i)
+            for (int i = 0; i < 40 && !m_input.readyForMoreMediaData; ++i) {
+                if (m_writer.status != AVAssetWriterStatusWriting) {
+                    m_error = m_writer.error ? QString::fromNSString(m_writer.error.localizedDescription)
+                                             : QStringLiteral("写入视频帧失败");
+                    return false;
+                }
                 [NSThread sleepForTimeInterval:0.005];
+            }
             if (!m_input.readyForMoreMediaData)
                 return true; // 编码器偶发繁忙时跳过这一帧，不中断录制
 
@@ -136,12 +147,27 @@ public:
                 return false;
             }
 
-            CVPixelBufferLockBaseAddress(pixelBuffer, 0);
+            if (CVPixelBufferLockBaseAddress(pixelBuffer, 0) != kCVReturnSuccess) {
+                CVPixelBufferRelease(pixelBuffer);
+                m_error = QStringLiteral("无法分配视频帧缓冲区");
+                return false;
+            }
             uint8_t* dstBase = static_cast<uint8_t*>(CVPixelBufferGetBaseAddress(pixelBuffer));
             const size_t dstBpl = CVPixelBufferGetBytesPerRow(pixelBuffer);
-            const size_t copyBytes = size_t(m_width) * 4;
-            for (int y = 0; y < m_height; ++y)
-                std::memcpy(dstBase + size_t(y) * dstBpl, img.constScanLine(y), copyBytes);
+            const size_t srcBpl = size_t(img.bytesPerLine());
+            const size_t copyBytes = std::min(size_t(m_width) * 4, std::min(dstBpl, srcBpl));
+            if (!dstBase) {
+                CVPixelBufferUnlockBaseAddress(pixelBuffer, 0);
+                CVPixelBufferRelease(pixelBuffer);
+                m_error = QStringLiteral("无法分配视频帧缓冲区");
+                return false;
+            }
+            if (dstBpl == srcBpl && dstBpl == copyBytes) {
+                std::memcpy(dstBase, img.constBits(), copyBytes * size_t(m_height));
+            } else {
+                for (int y = 0; y < m_height; ++y)
+                    std::memcpy(dstBase + size_t(y) * dstBpl, img.constScanLine(y), copyBytes);
+            }
             CVPixelBufferUnlockBaseAddress(pixelBuffer, 0);
 
             const CMTime pts = CMTimeMake(timestampMs, 1000);
@@ -164,15 +190,20 @@ public:
         m_opened = false;
         bool ok = true;
         @autoreleasepool {
-            [m_input markAsFinished];
-            dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-            [m_writer finishWritingWithCompletionHandler:^{
-                dispatch_semaphore_signal(sem);
-            }];
-            dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC));
-            if (m_writer.status != AVAssetWriterStatusCompleted) {
+            if (m_writer && m_writer.status == AVAssetWriterStatusWriting) {
+                [m_input markAsFinished];
+                dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+                [m_writer finishWritingWithCompletionHandler:^{
+                    dispatch_semaphore_signal(sem);
+                }];
+                if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC)) != 0) {
+                    [m_writer cancelWriting];
+                    ok = false;
+                }
+            }
+            if (!m_writer || m_writer.status != AVAssetWriterStatusCompleted) {
                 ok = false;
-                if (m_writer.error)
+                if (m_writer && m_writer.error)
                     m_error = QString::fromNSString(m_writer.error.localizedDescription);
             }
             cleanup();

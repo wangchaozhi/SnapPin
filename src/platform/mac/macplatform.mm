@@ -9,6 +9,8 @@
 #include <QPointer>
 #include <QTimer>
 #include <QWidget>
+#include <atomic>
+#include <mutex>
 
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
@@ -175,8 +177,11 @@ public:
     }
 };
 
+std::mutex g_excludedMutex;
 QSet<quint32> g_excludedWindowIds;
-quint64 g_excludedRevision = 0;
+std::atomic<quint64> g_excludedRevision{0};
+
+const QString kCaptureExcludeFilterName = QStringLiteral("__snappin_capture_exclude_filter");
 
 void registerExcludedWindow(QWidget* w, bool excluded)
 {
@@ -187,13 +192,14 @@ void registerExcludedWindow(QWidget* w, bool excluded)
     const quint32 wid = quint32(win.windowNumber);
     if (wid == 0)
         return;
+    std::lock_guard<std::mutex> lock(g_excludedMutex);
     const bool changed = excluded ? !g_excludedWindowIds.contains(wid) : g_excludedWindowIds.contains(wid);
     if (excluded)
         g_excludedWindowIds.insert(wid);
     else
         g_excludedWindowIds.remove(wid);
     if (changed)
-        ++g_excludedRevision;
+        g_excludedRevision.fetch_add(1, std::memory_order_relaxed);
 }
 
 class CaptureExcludeFilter : public QObject {
@@ -202,12 +208,12 @@ public:
         : QObject(w)
         , m_widget(w)
     {
+        setObjectName(kCaptureExcludeFilterName);
     }
 
     ~CaptureExcludeFilter() override
     {
-        if (m_windowId != 0 && g_excludedWindowIds.remove(m_windowId))
-            ++g_excludedRevision;
+        removeTrackedId();
     }
 
     bool eventFilter(QObject* obj, QEvent* e) override
@@ -220,13 +226,22 @@ public:
                     apply(m_widget);
             });
         } else if (e->type() == QEvent::Hide) {
-            if (m_windowId != 0 && g_excludedWindowIds.remove(m_windowId))
-                ++g_excludedRevision;
+            removeTrackedId();
         }
         return false;
     }
 
 private:
+    void removeTrackedId()
+    {
+        if (m_windowId == 0)
+            return;
+        std::lock_guard<std::mutex> lock(g_excludedMutex);
+        if (g_excludedWindowIds.remove(m_windowId))
+            g_excludedRevision.fetch_add(1, std::memory_order_relaxed);
+        m_windowId = 0;
+    }
+
     void apply(QWidget* w)
     {
         NSWindow* win = nativeWindow(w);
@@ -235,13 +250,17 @@ private:
         win.sharingType = NSWindowSharingNone;
         const quint32 wid = quint32(win.windowNumber);
         if (wid != 0) {
-            if (m_windowId != 0 && m_windowId != wid)
-                g_excludedWindowIds.remove(m_windowId);
+            std::lock_guard<std::mutex> lock(g_excludedMutex);
+            bool changed = false;
+            if (m_windowId != 0 && m_windowId != wid && g_excludedWindowIds.remove(m_windowId))
+                changed = true;
             m_windowId = wid;
             if (!g_excludedWindowIds.contains(wid)) {
                 g_excludedWindowIds.insert(wid);
-                ++g_excludedRevision;
+                changed = true;
             }
+            if (changed)
+                g_excludedRevision.fetch_add(1, std::memory_order_relaxed);
         }
     }
 
@@ -301,20 +320,27 @@ void setWindowExcludedFromCapture(QWidget* window, bool excluded)
 {
     if (!window)
         return;
-    if (excluded)
-        window->installEventFilter(new CaptureExcludeFilter(window));
+    QObject* existing = window->findChild<QObject*>(kCaptureExcludeFilterName, Qt::FindDirectChildrenOnly);
+    if (excluded) {
+        if (!existing)
+            window->installEventFilter(new CaptureExcludeFilter(window));
+    } else if (existing) {
+        window->removeEventFilter(existing);
+        delete existing;
+    }
     if (window->testAttribute(Qt::WA_WState_Created))
         registerExcludedWindow(window, excluded);
 }
 
 QSet<quint32> macExcludedCaptureWindowIds()
 {
+    std::lock_guard<std::mutex> lock(g_excludedMutex);
     return g_excludedWindowIds;
 }
 
 quint64 macExcludedCaptureRevision()
 {
-    return g_excludedRevision;
+    return g_excludedRevision.load(std::memory_order_relaxed);
 }
 
 bool macAccessibilityTrusted(bool prompt)

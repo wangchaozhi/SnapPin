@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QEvent>
 #include <QOperatingSystemVersion>
 #include <QSettings>
 #include <QWidget>
@@ -21,6 +22,8 @@ QString launchCommand()
 constexpr DWORD kDwmSystemBackdropType = 38; // DWMWA_SYSTEMBACKDROP_TYPE
 constexpr int kBackdropAcrylic = 3;          // DWMSBT_TRANSIENTWINDOW
 constexpr DWORD kExcludeFromCapture = 0x00000011; // WDA_EXCLUDEFROMCAPTURE（Windows 10 2004+）
+const QString kCaptureExcludeFilterName = QStringLiteral("_snappin_capture_exclude_filter");
+const QString kBackdropFilterName = QStringLiteral("_snappin_backdrop_filter");
 
 class CaptureExcludeFilter : public QObject {
 public:
@@ -28,8 +31,11 @@ public:
 
     bool eventFilter(QObject* obj, QEvent* e) override
     {
-        if (e->type() == QEvent::Show)
-            SetWindowDisplayAffinity(HWND(static_cast<QWidget*>(obj)->winId()), kExcludeFromCapture);
+        if (e->type() == QEvent::Show || e->type() == QEvent::WinIdChange) {
+            auto* w = static_cast<QWidget*>(obj);
+            if (e->type() == QEvent::Show || w->testAttribute(Qt::WA_WState_Created))
+                SetWindowDisplayAffinity(HWND(w->winId()), kExcludeFromCapture);
+        }
         return false;
     }
 };
@@ -86,19 +92,34 @@ void setWindowExcludedFromCapture(QWidget* window, bool excluded)
 {
     if (!window)
         return;
-    if (excluded)
-        window->installEventFilter(new CaptureExcludeFilter(window));
+    QObject* existing = window->findChild<QObject*>(kCaptureExcludeFilterName, Qt::FindDirectChildrenOnly);
+    if (excluded) {
+        if (!existing) {
+            auto* filter = new CaptureExcludeFilter(window);
+            filter->setObjectName(kCaptureExcludeFilterName);
+            window->installEventFilter(filter);
+        }
+    } else if (existing) {
+        window->removeEventFilter(existing);
+        delete existing;
+    }
     if (window->testAttribute(Qt::WA_WState_Created))
         SetWindowDisplayAffinity(HWND(window->winId()), excluded ? kExcludeFromCapture : WDA_NONE);
 }
 
 bool setupGlassBackground(QWidget* window)
 {
+    if (!window)
+        return false;
     // 系统背景材质从 Windows 11 22H2 开始才有，更早的系统保持原样
     if (QOperatingSystemVersion::current() < QOperatingSystemVersion(QOperatingSystemVersion::Windows, 10, 0, 22621))
         return false;
     window->setAttribute(Qt::WA_TranslucentBackground);
-    window->installEventFilter(new BackdropFilter(window));
+    if (!window->findChild<QObject*>(kBackdropFilterName, Qt::FindDirectChildrenOnly)) {
+        auto* filter = new BackdropFilter(window);
+        filter->setObjectName(kBackdropFilterName);
+        window->installEventFilter(filter);
+    }
     return true;
 }
 
