@@ -77,7 +77,7 @@ void SystemEngine::run(const QStringList& texts, const QString& target, Callback
             return;
         }
         const auto answer = QMessageBox::question(
-            nullptr, tr("下载翻译语言包 - SnapPin"),
+            nullptr, tr("下载翻译语言包 - SnipMint"),
             tr("系统翻译需要先下载 %1 → %2 的语言包（由 Apple 提供，下载后完全在本机离线翻译）。\n\n"
                "现在下载吗？也可以在“系统设置 → 通用 → 语言与地区 → 翻译语言”里管理。")
                 .arg(QLocale(source).nativeLanguageName(), QLocale(target).nativeLanguageName()),

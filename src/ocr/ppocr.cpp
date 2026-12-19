@@ -49,7 +49,8 @@ QString findModelDir()
 
     for (const QString& root : std::as_const(roots)) {
         const QDir base(root);
-        for (const char* rel : {"../Resources/ocr", "ocr", "../share/snappin/ocr", "share/snappin/ocr"}) {
+        for (const char* rel : {"../Resources/ocr", "ocr", "../share/snipmint/ocr", "share/snipmint/ocr",
+                                "../share/snappin/ocr", "share/snappin/ocr"}) {
             const QString dir = base.filePath(QString::fromLatin1(rel));
             if (hasModels(dir))
                 return QDir::cleanPath(dir);
@@ -60,7 +61,8 @@ QString findModelDir()
     const QString appImageDir = qEnvironmentVariable("APPDIR");
     if (!appImageDir.isEmpty()) {
         const QDir base(appImageDir);
-        for (const char* rel : {"usr/share/snappin/ocr", "share/snappin/ocr", "usr/bin/ocr"}) {
+        for (const char* rel : {"usr/share/snipmint/ocr", "share/snipmint/ocr", "usr/share/snappin/ocr",
+                                "share/snappin/ocr", "usr/bin/ocr"}) {
             const QString dir = base.filePath(QString::fromLatin1(rel));
             if (hasModels(dir))
                 return QDir::cleanPath(dir);
@@ -69,11 +71,14 @@ QString findModelDir()
 
     // XDG / 系统数据目录兜底（覆盖 Linux 发行版安装或用户目录部署）
     for (const QString& dataDir : QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation)) {
-        const QString dir = QDir(dataDir).filePath(QStringLiteral("snappin/ocr"));
-        if (hasModels(dir))
-            return QDir::cleanPath(dir);
+        for (const char* sub : {"snipmint/ocr", "snappin/ocr"}) {
+            const QString dir = QDir(dataDir).filePath(QString::fromLatin1(sub));
+            if (hasModels(dir))
+                return QDir::cleanPath(dir);
+        }
     }
-    for (const char* abs : {"/usr/share/snappin/ocr", "/usr/local/share/snappin/ocr"}) {
+    for (const char* abs : {"/usr/share/snipmint/ocr", "/usr/local/share/snipmint/ocr", "/usr/share/snappin/ocr",
+                            "/usr/local/share/snappin/ocr"}) {
         const QString dir = QString::fromLatin1(abs);
         if (hasModels(dir))
             return dir;
@@ -149,7 +154,7 @@ std::vector<float> runModel(Ort::Session& session, std::vector<float>& input, co
 } // namespace
 
 struct PpOcrEngine::Impl {
-    Ort::Env env{ORT_LOGGING_LEVEL_ERROR, "SnapPin"};
+    Ort::Env env{ORT_LOGGING_LEVEL_ERROR, "SnipMint"};
     std::unique_ptr<Ort::Session> det;
     std::unique_ptr<Ort::Session> rec;
     QStringList dict; // CTC 输出下标 → 字符；0 为空白
