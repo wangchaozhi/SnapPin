@@ -529,6 +529,7 @@ RecordCaptureSession::RecordCaptureSession(IScreenCapturer* capturer, const AppS
 
 RecordCaptureSession::~RecordCaptureSession()
 {
+    stopStream();
     {
         std::lock_guard lock(m_queueMutex);
         m_stopWorker = true;
@@ -999,6 +1000,22 @@ void RecordCaptureSession::beginRecording()
 
     m_worker = std::thread(&RecordCaptureSession::workerLoop, this);
     m_clock.start();
+
+    // 优先使用平台原生区域帧流（macOS SCStream 区域直采，4K/5K 下可稳跑 60 FPS 且自带硬件光标）
+    {
+        std::lock_guard lock(m_streamMutex);
+        m_streamFrame = QImage();
+    }
+    const QRect localRect = m_globalRect.translated(-m_screen->geometry().topLeft());
+    m_regionStream = m_capturer->createRegionStream(m_screen, localRect, m_activeFps, m_recordCursor);
+    if (m_regionStream
+        && !m_regionStream->start([this](QImage f) {
+               std::lock_guard lock(m_streamMutex);
+               m_streamFrame = std::move(f);
+           })) {
+        m_regionStream.reset();
+    }
+
     m_captureTimer.setInterval(std::max(16, 1000 / m_activeFps));
     captureTick(); // 立即抓第一帧
     m_captureTimer.start();
@@ -1045,23 +1062,44 @@ void RecordCaptureSession::updateTimerUi()
     }
 }
 
+void RecordCaptureSession::stopStream()
+{
+    if (m_regionStream) {
+        m_regionStream->stop();
+        m_regionStream.reset();
+    }
+    std::lock_guard lock(m_streamMutex);
+    m_streamFrame = QImage();
+}
+
 void RecordCaptureSession::captureTick()
 {
     if (m_state != State::Recording || !m_screen)
         return;
 
-    QPixmap shot = m_capturer->grab(m_screen);
-    const QRect r = m_physRect & QRect(QPoint(0, 0), shot.size());
-    if (r.isEmpty())
-        return;
-    if (m_recordCursor) {
-        paintClickRipples(shot);
-        m_capturer->paintCursor(shot, m_screen);
+    const qint64 nowMs = m_accumulatedMs + m_clock.elapsed();
+    QImage img;
+    if (m_regionStream) {
+        std::lock_guard lock(m_streamMutex);
+        img = m_streamFrame;
     }
 
-    const qint64 nowMs = m_accumulatedMs + m_clock.elapsed();
-    QImage img = shot.copy(r).toImage().convertToFormat(QImage::Format_RGB32);
-    img.setDevicePixelRatio(1.0);
+    if (!img.isNull()) {
+        img.setDevicePixelRatio(1.0);
+        if (m_recordCursor)
+            paintClickRipplesOnImage(img);
+    } else {
+        QPixmap shot = m_capturer->grab(m_screen);
+        const QRect r = m_physRect & QRect(QPoint(0, 0), shot.size());
+        if (r.isEmpty())
+            return;
+        if (m_recordCursor) {
+            paintClickRipples(shot);
+            m_capturer->paintCursor(shot, m_screen);
+        }
+        img = shot.copy(r).toImage().convertToFormat(QImage::Format_RGB32);
+        img.setDevicePixelRatio(1.0);
+    }
 
     // MP4 启用 VFR 静止帧跳过：连续静止画面不重复喂入编码器（每 1 秒最多保底 1 帧），大幅减小体积
     if (m_format == Format::Mp4 && !m_lastEnqueuedFrame.isNull() && m_lastEnqueuedFrame.size() == img.size()
@@ -1144,6 +1182,52 @@ void RecordCaptureSession::paintClickRipples(QPixmap& shot)
     }
 }
 
+void RecordCaptureSession::paintClickRipplesOnImage(QImage& regionImg)
+{
+    if (!m_screen)
+        return;
+    const qint64 nowMs = m_accumulatedMs + m_clock.elapsed();
+    bool leftDown = false, rightDown = false;
+    queryMouseButtons(leftDown, rightDown);
+
+    const QPoint cursorGlobal = QCursor::pos();
+    const QPoint localPos = cursorGlobal - m_screen->geometry().topLeft();
+    if (m_globalRect.contains(cursorGlobal)) {
+        if (leftDown && !m_prevLeftDown)
+            m_ripples.push_back({localPos, nowMs, false});
+        if (rightDown && !m_prevRightDown)
+            m_ripples.push_back({localPos, nowMs, true});
+    }
+    m_prevLeftDown = leftDown;
+    m_prevRightDown = rightDown;
+
+    m_ripples.erase(std::remove_if(m_ripples.begin(), m_ripples.end(),
+                                   [nowMs](const ClickRipple& rp) { return nowMs - rp.startMs > kRippleDurationMs; }),
+                    m_ripples.end());
+    if (m_ripples.empty())
+        return;
+
+    // 仅在有点击波纹需要绘制时 detach，避免无点击时触发深拷贝
+    const QPoint regionLocalTopLeft = m_globalRect.topLeft() - m_screen->geometry().topLeft();
+    const qreal sx = double(regionImg.width()) / std::max(1, m_globalRect.width());
+    const qreal sy = double(regionImg.height()) / std::max(1, m_globalRect.height());
+    QPainter p(&regionImg);
+    p.setRenderHint(QPainter::Antialiasing);
+    for (const ClickRipple& rp : m_ripples) {
+        const qreal t = qBound(0.0, qreal(nowMs - rp.startMs) / qreal(kRippleDurationMs), 1.0);
+        const qreal radius = (6.0 + 20.0 * t) * sx;
+        QColor c = rp.rightButton ? QColor(245, 63, 63) : QColor(0, 122, 255);
+        c.setAlphaF((1.0 - t) * 0.75);
+        p.setPen(QPen(c, 2.2 * sx));
+        QColor fill = c;
+        fill.setAlphaF((1.0 - t) * 0.22);
+        p.setBrush(fill);
+        const QPointF pt((rp.localPos.x() - regionLocalTopLeft.x()) * sx,
+                         (rp.localPos.y() - regionLocalTopLeft.y()) * sy);
+        p.drawEllipse(pt, radius, radius);
+    }
+}
+
 void RecordCaptureSession::stopAndExport()
 {
     if (m_state != State::Recording && m_state != State::Paused)
@@ -1152,6 +1236,7 @@ void RecordCaptureSession::stopAndExport()
         m_accumulatedMs += m_clock.elapsed();
     m_captureTimer.stop();
     m_uiTimer.stop();
+    stopStream();
     // MP4 结束时若最后一段时间静止跳过了帧，补入尾帧以保证总时长准确
     if (m_format == Format::Mp4 && !m_lastEnqueuedFrame.isNull() && m_accumulatedMs > m_lastFrameMs + 20) {
         std::lock_guard lock(m_queueMutex);
@@ -1177,6 +1262,7 @@ void RecordCaptureSession::discardAndClose()
     m_captureTimer.stop();
     m_uiTimer.stop();
     m_autoCloseTimer.stop();
+    stopStream();
     {
         std::lock_guard lock(m_queueMutex);
         m_stopWorker = true;
@@ -1350,6 +1436,7 @@ void RecordCaptureSession::closeSession()
     m_uiTimer.stop();
     m_countdownTimer.stop();
     m_autoCloseTimer.stop();
+    stopStream();
     if (m_countdownOverlay)
         m_countdownOverlay->hide();
     if (m_frame)

@@ -78,6 +78,10 @@ public:
         const UINT32 bitRate = UINT32(qBound(minRate, double(m_width) * m_height * m_fps * bpp, maxRate));
         outType->SetUINT32(MF_MT_AVG_BITRATE, bitRate);
         outType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
+        outType->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709);
+        outType->SetUINT32(MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709);
+        outType->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
+        outType->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
         MFSetAttributeSize(outType.Get(), MF_MT_FRAME_SIZE, UINT32(m_width), UINT32(m_height));
         MFSetAttributeRatio(outType.Get(), MF_MT_FRAME_RATE, UINT32(m_fps), 1);
         MFSetAttributeRatio(outType.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
@@ -95,6 +99,9 @@ public:
         inType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
         inType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
         inType->SetUINT32(MF_MT_DEFAULT_STRIDE, UINT32(m_width * 4));
+        inType->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709);
+        inType->SetUINT32(MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_sRGB);
+        inType->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_0_255);
         MFSetAttributeSize(inType.Get(), MF_MT_FRAME_SIZE, UINT32(m_width), UINT32(m_height));
         MFSetAttributeRatio(inType.Get(), MF_MT_FRAME_RATE, UINT32(m_fps), 1);
         MFSetAttributeRatio(inType.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1);

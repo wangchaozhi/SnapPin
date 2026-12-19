@@ -15,7 +15,8 @@ public:
     MacScreenCapturer();
     ~MacScreenCapturer() override;
     QPixmap grab(QScreen* screen) override;
-    std::unique_ptr<IRegionStream> createRegionStream(QScreen* screen, const QRect& localRect, int fps) override;
+    std::unique_ptr<IRegionStream> createRegionStream(QScreen* screen, const QRect& localRect, int fps,
+                                                      bool showCursor = false) override;
     void paintCursor(QPixmap& shot, QScreen* screen) override;
 
     struct Impl; // 定义在 maccapturer.mm，持有 Objective-C 对象

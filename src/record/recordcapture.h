@@ -16,6 +16,7 @@
 #include <mutex>
 #include <thread>
 
+class IRegionStream;
 class IScreenCapturer;
 class QLabel;
 class QPushButton;
@@ -66,7 +67,9 @@ private:
     void stopAndExport();
     void discardAndClose();
     void captureTick();
+    void stopStream();
     void paintClickRipples(QPixmap& shot);
+    void paintClickRipplesOnImage(QImage& regionImg);
     void workerLoop();
     void onExportFinished(bool ok, const QString& error);
 
@@ -118,6 +121,11 @@ private:
     QTimer m_countdownTimer;
     QTimer m_autoCloseTimer;
     bool m_blinkOn = true;
+
+    // 原生高帧率区域帧流（macOS SCStream 4K/5K 60fps 直采，非支持平台为空并自动回退 grab）
+    std::unique_ptr<IRegionStream> m_regionStream;
+    std::mutex m_streamMutex;
+    QImage m_streamFrame;
 
     // 后台编码线程与有界帧队列
     std::mutex m_queueMutex;

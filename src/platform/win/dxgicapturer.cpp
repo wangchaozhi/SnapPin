@@ -151,11 +151,13 @@ QPixmap DxgiScreenCapturer::grab(QScreen* screen)
         }
 
         // 已有上一帧时不等待：超时说明画面没有变化，直接复用。
-        // 新建的会话第一帧可能只是空白（LastPresentTime 为 0），要等到真正的画面
+        // 新建的会话第一帧可能只是空白（LastPresentTime 为 0），要等到真正的画面；
+        // HDR 屏幕下回退 GDI 会严重泛白，首帧多给几次等待机会让 DWM 提交画面
         DXGI_OUTDUPL_FRAME_INFO info{};
         ComPtr<IDXGIResource> resource;
         HRESULT hr = S_OK;
-        for (int wait = 0; wait < 6; ++wait) {
+        const int maxWaits = (out->hdr && out->lastFrame.isNull()) ? 12 : 6;
+        for (int wait = 0; wait < maxWaits; ++wait) {
             hr = out->duplication->AcquireNextFrame(out->lastFrame.isNull() ? 50 : 0, &info, &resource);
             if (FAILED(hr) || info.LastPresentTime.QuadPart != 0 || !out->lastFrame.isNull())
                 break;

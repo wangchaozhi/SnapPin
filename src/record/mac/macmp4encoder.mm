@@ -57,10 +57,16 @@ public:
                 AVVideoAllowFrameReorderingKey : @YES,
                 AVVideoProfileLevelKey : AVVideoProfileLevelH264HighAutoLevel,
             };
+            NSDictionary* colorProps = @{
+                AVVideoColorPrimariesKey : AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey : AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey : AVVideoYCbCrMatrix_ITU_R_709_2,
+            };
             NSDictionary* videoSettings = @{
                 AVVideoCodecKey : AVVideoCodecTypeH264,
                 AVVideoWidthKey : @(m_width),
                 AVVideoHeightKey : @(m_height),
+                AVVideoColorPropertiesKey : colorProps,
                 AVVideoCompressionPropertiesKey : compression,
             };
 
