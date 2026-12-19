@@ -2,6 +2,8 @@
 
 #include <QCoreApplication>
 #include <QCursor>
+#include <QDBusConnection>
+#include <QDBusMessage>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -11,17 +13,198 @@
 #include <QPolygonF>
 #include <QScreen>
 #include <QStandardPaths>
+#include <QUrl>
 #include <QWidget>
 
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <thread>
 
 namespace {
 
-// X11 下 Qt 自己的实现就是读根窗口（xcb_get_image），已经够用
+void drawVectorCursor(QPainter& p, const QPointF& pos, qreal scale)
+{
+    const QPolygonF arrow = {
+        QPointF(0.0, 0.0),   QPointF(0.0, 17.0), QPointF(4.2, 13.2), QPointF(7.2, 19.2),
+        QPointF(9.6, 18.0),  QPointF(6.6, 12.2), QPointF(12.2, 12.2),
+    };
+    p.setRenderHint(QPainter::Antialiasing);
+    p.save();
+    p.translate(pos);
+    p.scale(scale, scale);
+    p.save();
+    p.translate(1.0, 1.5);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 70));
+    p.drawPolygon(arrow);
+    p.restore();
+    p.setPen(QPen(Qt::white, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(QColor(22, 24, 28));
+    p.drawPolygon(arrow);
+    p.restore();
+}
+
+// X11 高速区域帧流：独立 XCB 连接直接 xcb_get_image 仅抓选区像素，不阻塞主线程，支持 30~60 FPS 录屏与长截图
+class X11RegionStream : public IRegionStream {
+public:
+    X11RegionStream(const QRect& physRect, qreal dpr, int fps, bool showCursor)
+        : m_physRect(physRect)
+        , m_dpr(qMax(1.0, dpr))
+        , m_fps(std::clamp(fps, 1, 60))
+        , m_showCursor(showCursor)
+    {
+    }
+
+    ~X11RegionStream() override { stop(); }
+
+    bool start(std::function<void(QImage)> onFrame) override
+    {
+        if (m_physRect.isEmpty())
+            return false;
+        m_conn = xcb_connect(nullptr, nullptr);
+        if (!m_conn || xcb_connection_has_error(m_conn)) {
+            if (m_conn) {
+                xcb_disconnect(m_conn);
+                m_conn = nullptr;
+            }
+            return false;
+        }
+        const xcb_screen_t* scr = xcb_setup_roots_iterator(xcb_get_setup(m_conn)).data;
+        if (!scr) {
+            xcb_disconnect(m_conn);
+            m_conn = nullptr;
+            return false;
+        }
+        m_root = scr->root;
+        const QRect rootBounds(0, 0, scr->width_in_pixels, scr->height_in_pixels);
+        m_physRect = m_physRect & rootBounds;
+        if (m_physRect.isEmpty()) {
+            xcb_disconnect(m_conn);
+            m_conn = nullptr;
+            return false;
+        }
+
+        // 先探测一帧，确认根窗口为 24/32-bit ZPixmap，否则回退 Qt grabWindow
+        QImage first = grabOnce();
+        if (first.isNull()) {
+            xcb_disconnect(m_conn);
+            m_conn = nullptr;
+            return false;
+        }
+
+        m_callback = std::move(onFrame);
+        m_stop = false;
+        if (m_callback)
+            m_callback(std::move(first));
+
+        m_thread = std::thread([this] { runLoop(); });
+        return true;
+    }
+
+    void stop() override
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_stop = true;
+        }
+        m_cv.notify_all();
+        if (m_thread.joinable())
+            m_thread.join();
+        if (m_conn) {
+            xcb_disconnect(m_conn);
+            m_conn = nullptr;
+        }
+        m_callback = nullptr;
+    }
+
+private:
+    QImage grabOnce()
+    {
+        const int x = m_physRect.x();
+        const int y = m_physRect.y();
+        const int w = m_physRect.width();
+        const int h = m_physRect.height();
+        xcb_get_image_reply_t* r = xcb_get_image_reply(
+            m_conn, xcb_get_image(m_conn, XCB_IMAGE_FORMAT_Z_PIXMAP, m_root, int16_t(x), int16_t(y), uint16_t(w),
+                                  uint16_t(h), ~0u),
+            nullptr);
+        if (!r)
+            return {};
+        QImage img;
+        const int len = xcb_get_image_data_length(r);
+        if ((r->depth == 24 || r->depth == 32) && len >= w * h * 4) {
+            img = QImage(w, h, QImage::Format_RGB32);
+            if (!img.isNull()) {
+                const uint8_t* src = xcb_get_image_data(r);
+                const size_t rowBytes = size_t(w) * 4;
+                for (int row = 0; row < h; ++row)
+                    std::memcpy(img.scanLine(row), src + size_t(row) * rowBytes, rowBytes);
+            }
+        }
+        free(r);
+
+        if (!img.isNull() && m_showCursor) {
+            xcb_query_pointer_reply_t* ptr = xcb_query_pointer_reply(m_conn, xcb_query_pointer(m_conn, m_root), nullptr);
+            if (ptr) {
+                const int px = ptr->root_x - x;
+                const int py = ptr->root_y - y;
+                free(ptr);
+                if (px >= -32 && py >= -32 && px < w + 32 && py < h + 32) {
+                    QPainter p(&img);
+                    drawVectorCursor(p, QPointF(px, py), m_dpr);
+                }
+            }
+        }
+        return img;
+    }
+
+    void runLoop()
+    {
+        const auto interval = std::chrono::milliseconds(std::max(16, 1000 / m_fps));
+        while (true) {
+            auto nextTick = std::chrono::steady_clock::now() + interval;
+            QImage frame = grabOnce();
+            if (!frame.isNull() && m_callback)
+                m_callback(std::move(frame));
+            std::unique_lock<std::mutex> lock(m_mutex);
+            if (m_cv.wait_until(lock, nextTick, [this] { return m_stop; }))
+                break;
+        }
+    }
+
+    QRect m_physRect;
+    qreal m_dpr = 1.0;
+    int m_fps = 30;
+    bool m_showCursor = false;
+    xcb_connection_t* m_conn = nullptr;
+    xcb_window_t m_root = XCB_NONE;
+    std::function<void(QImage)> m_callback;
+    std::mutex m_mutex;
+    std::condition_variable m_cv;
+    bool m_stop = false;
+    std::thread m_thread;
+};
+
+// X11 下 Qt 自己的实现就是读根窗口（xcb_get_image），区域连续流直连 XCB 提升录屏/长截图帧率
 class X11ScreenCapturer : public IScreenCapturer {
 public:
     QPixmap grab(QScreen* screen) override { return screen->grabWindow(0); }
+    std::unique_ptr<IRegionStream> createRegionStream(QScreen* screen, const QRect& localRect, int fps,
+                                                      bool showCursor = false) override
+    {
+        if (!screen || localRect.isEmpty())
+            return nullptr;
+        const qreal dpr = screen->devicePixelRatio();
+        const QRect screenPhys = nativeScreenRect(screen);
+        const QRect physRect = QRectF(screenPhys.x() + localRect.x() * dpr, screenPhys.y() + localRect.y() * dpr,
+                                      localRect.width() * dpr, localRect.height() * dpr)
+                                   .toRect();
+        return std::make_unique<X11RegionStream>(physRect, dpr, fps, showCursor);
+    }
     void paintCursor(QPixmap& shot, QScreen* screen) override { paintLinuxCursor(shot, screen); }
 };
 
@@ -127,24 +310,36 @@ void paintLinuxCursor(QPixmap& shot, QScreen* screen)
         return;
 
     const QPointF pos(globalPos - geom.topLeft());
-    const QPolygonF arrow = {
-        QPointF(0.0, 0.0),   QPointF(0.0, 17.0), QPointF(4.2, 13.2), QPointF(7.2, 19.2),
-        QPointF(9.6, 18.0),  QPointF(6.6, 12.2), QPointF(12.2, 12.2),
-    };
-
     QPainter p(&shot);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.translate(pos);
-    // 轻微阴影 + 白描边黑箭，深浅背景下都清晰
-    p.save();
-    p.translate(1.0, 1.5);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0, 0, 0, 70));
-    p.drawPolygon(arrow);
-    p.restore();
-    p.setPen(QPen(Qt::white, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    p.setBrush(QColor(22, 24, 28));
-    p.drawPolygon(arrow);
+    drawVectorCursor(p, pos, 1.0);
+}
+
+bool linuxQueryGlobalMouseButtons(bool& leftDown, bool& rightDown)
+{
+    xcb_connection_t* conn = isWayland() ? nullptr : x11Connection();
+    if (!conn)
+        return false;
+    const xcb_window_t root = xcb_setup_roots_iterator(xcb_get_setup(conn)).data->root;
+    xcb_query_pointer_reply_t* r = xcb_query_pointer_reply(conn, xcb_query_pointer(conn, root), nullptr);
+    if (!r)
+        return false;
+    leftDown = (r->mask & XCB_BUTTON_MASK_1) != 0;
+    rightDown = (r->mask & XCB_BUTTON_MASK_3) != 0;
+    free(r);
+    return true;
+}
+
+bool linuxRevealFile(const QString& filePath)
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected())
+        return false;
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("/org/freedesktop/FileManager1"),
+        QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("ShowItems"));
+    msg << QStringList{QUrl::fromLocalFile(filePath).toString()} << QString();
+    const QDBusMessage reply = bus.call(msg, QDBus::Block, 1500);
+    return reply.type() != QDBusMessage::ErrorMessage;
 }
 
 QString WaylandHotkeyManager::unavailableReason() const

@@ -130,3 +130,9 @@ bool scrollCaptureSupported();
 bool autostartSupported();
 bool autostartEnabled();
 bool setAutostartEnabled(bool enabled);
+
+#ifdef Q_OS_LINUX
+// X11 全局鼠标按键查询（点击波纹用）与 freedesktop D-Bus 文件管理器高亮定位
+bool linuxQueryGlobalMouseButtons(bool& leftDown, bool& rightDown);
+bool linuxRevealFile(const QString& filePath);
+#endif

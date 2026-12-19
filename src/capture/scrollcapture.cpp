@@ -17,6 +17,7 @@
 #include <QStyle>
 #include <QStyleHints>
 #include <QVBoxLayout>
+#include <QWindow>
 #include <algorithm>
 
 namespace {
@@ -139,8 +140,15 @@ protected:
 
     void mouseMoveEvent(QMouseEvent* e) override
     {
-        if (m_dragging)
+        if (m_dragging) {
+            if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+                m_dragging = false;
+                if (QWindow* wh = windowHandle())
+                    wh->startSystemMove();
+                return;
+            }
             move(e->globalPosition().toPoint() - m_dragOffset);
+        }
     }
 
     void mouseReleaseEvent(QMouseEvent* e) override
