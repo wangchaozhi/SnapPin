@@ -66,13 +66,14 @@ float sdrWhiteScale(HMONITOR monitor)
     return 1.0f;
 }
 
-// 显示器当前是否开着 HDR（桌面按 HDR10 色彩空间输出）
+// 显示器当前是否开着 HDR 或 Windows 11 自动色彩管理（ACM，桌面按 HDR10 / scRGB 输出）
 bool isHdrOutput(IDXGIOutput* output)
 {
     ComPtr<IDXGIOutput6> output6;
     DXGI_OUTPUT_DESC1 desc{};
     return SUCCEEDED(output->QueryInterface(IID_PPV_ARGS(&output6))) && SUCCEEDED(output6->GetDesc1(&desc))
-           && desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+           && (desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
+               || desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
 }
 
 // 为指定显示器创建复制会话；旋转屏幕暂不支持（交给 GDI）

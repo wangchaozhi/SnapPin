@@ -68,6 +68,13 @@ void testGifEncoder(const QString& dir)
     check(reader.imageCount() == 5, "gif decoded frame count matches");
     const QImage decoded0 = reader.read();
     check(!decoded0.isNull() && decoded0.size() == QSize(320, 200), "gif first frame decodes cleanly");
+    // 验证深色顶栏与背景颜色准确还原（无泛白/偏色）
+    const QColor topPx = decoded0.pixelColor(10, 10);
+    const QColor bgPx = decoded0.pixelColor(300, 180);
+    check(std::abs(topPx.red() - 36) <= 4 && std::abs(topPx.green() - 41) <= 4 && std::abs(topPx.blue() - 47) <= 4,
+          "gif dark header color accurate");
+    check(std::abs(bgPx.red() - 245) <= 4 && std::abs(bgPx.green() - 247) <= 4 && std::abs(bgPx.blue() - 250) <= 4,
+          "gif light background color accurate");
 
     // 验证三档压缩体积严格递减：小体积(63色 6-bit LZW + 抽帧) < 标准(127色 7-bit LZW) < 高清(255色 8-bit LZW)
     const QString stdPath = QDir(dir).filePath(QStringLiteral("test_std.gif"));
