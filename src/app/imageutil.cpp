@@ -24,7 +24,7 @@ QString expandFileNamePattern(const QString& pattern, const QDateTime& when)
         if (kInvalid.contains(c))
             c = QLatin1Char('_');
     }
-    return out.trimmed().isEmpty() ? QStringLiteral("SnapPin") : out.trimmed();
+    return out.trimmed().isEmpty() ? QStringLiteral("SnipMint") : out.trimmed();
 }
 
 namespace {
@@ -38,7 +38,7 @@ QString saveFormat()
 
 QString defaultBaseName()
 {
-    const QString pattern = QSettings().value(QStringLiteral("save/pattern"), QStringLiteral("SnapPin_$yyyyMMdd_HHmmss$")).toString();
+    const QString pattern = QSettings().value(QStringLiteral("save/pattern"), QStringLiteral("SnipMint_$yyyyMMdd_HHmmss$")).toString();
     return expandFileNamePattern(pattern, QDateTime::currentDateTime());
 }
 
@@ -92,7 +92,7 @@ bool saveImageInteractive(const QImage& image, QWidget* parent)
 
 QString quickSaveDir()
 {
-    const QString fallback = QDir(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)).filePath(QStringLiteral("SnapPin"));
+    const QString fallback = QDir(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)).filePath(QStringLiteral("SnipMint"));
     const QString dir = QSettings().value(QStringLiteral("save/quickDir")).toString();
     return dir.isEmpty() ? fallback : dir;
 }

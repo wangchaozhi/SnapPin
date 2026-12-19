@@ -60,7 +60,7 @@ OcrWindow::OcrWindow(Translator* translator)
     , m_translator(translator)
     , m_splitter(new QSplitter(this))
 {
-    setWindowTitle(tr("识别文字 - SnapPin"));
+    setWindowTitle(tr("识别文字 - SnipMint"));
     setAttribute(Qt::WA_DeleteOnClose);
     resize(520, 360);
     // 与贴图同一层，从贴图识别时结果窗口不会被贴图挡住

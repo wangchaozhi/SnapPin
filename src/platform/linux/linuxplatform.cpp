@@ -293,7 +293,7 @@ private:
 
 QString autostartPath()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/autostart/SnapPin.desktop");
+    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/autostart/SnipMint.desktop");
 }
 
 QString autostartEntry()
@@ -306,7 +306,7 @@ QString autostartEntry()
     return QStringLiteral(
                "[Desktop Entry]\n"
                "Type=Application\n"
-               "Name=SnapPin\n"
+               "Name=SnipMint\n"
                "Exec=\"%1\"\n"
                "Terminal=false\n"
                "X-GNOME-Autostart-enabled=true\n")
