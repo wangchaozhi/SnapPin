@@ -41,6 +41,7 @@
 #include <QStyleHints>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWindow>
 #include <algorithm>
 
 namespace {
@@ -60,6 +61,12 @@ void queryMouseButtons(bool& leftDown, bool& rightDown)
 #elif defined(Q_OS_WIN)
     leftDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
     rightDown = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+#elif defined(Q_OS_LINUX)
+    if (!linuxQueryGlobalMouseButtons(leftDown, rightDown)) {
+        const Qt::MouseButtons btns = QGuiApplication::mouseButtons();
+        leftDown = btns.testFlag(Qt::LeftButton);
+        rightDown = btns.testFlag(Qt::RightButton);
+    }
 #else
     const Qt::MouseButtons btns = QGuiApplication::mouseButtons();
     leftDown = btns.testFlag(Qt::LeftButton);
@@ -351,8 +358,15 @@ protected:
 
     void mouseMoveEvent(QMouseEvent* e) override
     {
-        if (m_dragging)
+        if (m_dragging) {
+            if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+                m_dragging = false;
+                if (QWindow* wh = windowHandle())
+                    wh->startSystemMove();
+                return;
+            }
             move(e->globalPosition().toPoint() - m_dragOffset);
+        }
     }
 
     void mouseReleaseEvent(QMouseEvent* e) override
@@ -1406,6 +1420,9 @@ void RecordCaptureSession::revealSavedFile()
     QProcess::startDetached(QStringLiteral("open"), {QStringLiteral("-R"), m_outputPath});
 #elif defined(Q_OS_WIN)
     QProcess::startDetached(QStringLiteral("explorer"), {QStringLiteral("/select,") + QDir::toNativeSeparators(m_outputPath)});
+#elif defined(Q_OS_LINUX)
+    if (!linuxRevealFile(m_outputPath))
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(m_outputPath).absolutePath()));
 #else
     QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(m_outputPath).absolutePath()));
 #endif
