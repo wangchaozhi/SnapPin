@@ -4,7 +4,7 @@
 
 # SnipMacaron
 
-**完全無料・オープンソースのネイティブ C++ / Qt 6 製 Snipaste & PixPin 代替ツール**  
+**完全無料・オープンソースのネイティブ C++ 製 Snipaste & PixPin 代替ツール**  
 スクリーンショット · ピン留め · 録画式スクロールキャプチャ · MP4/GIF 録画 · オフライン OCR ＆ 翻訳
 
 [![Release](https://img.shields.io/github/v/release/wangchaozhi/SnipMacaron?color=007aff&label=Release)](https://github.com/wangchaozhi/SnipMacaron/releases)
@@ -19,7 +19,7 @@
 
 </div>
 
-> Electron 不使用の軽量ネイティブ C++ / Qt 6 製。SnipMacaron が役に立ったら、ぜひ GitHub で ⭐ **Star** を押して応援してください！
+> Electron 不使用の軽量ネイティブ C++ 製。SnipMacaron が役に立ったら、ぜひ GitHub で ⭐ **Star** を押して応援してください！
 
 ## 他ツールとの比較
 
@@ -27,7 +27,7 @@
 |---|:---:|:---:|:---:|:---:|
 | 無料・オープンソース (GPL-3.0) | ✅ 完全無料・OSS | ❌ クローズド（有料Pro） | ❌ クローズド（有料） | ✅ OSS |
 | Windows / macOS / Linux | ✅ 3 OS ネイティブ | ⚠️ Linux は Pro のみ | ❌ Linux 非対応 | ✅ 3 OS |
-| ネイティブ軽量 (C++ / Qt 6) | ✅ | ✅ | ✅ | ✅ |
+| ネイティブ軽量 (C++) | ✅ | ✅ | ✅ | ✅ |
 | ウィンドウ／要素検出 ＋ ピン留め | ✅ | ✅ | ✅ | ⚠️ 簡易ピン留め |
 | 録画式スクロールキャプチャ | ✅ | ❌ | ✅ | ❌ |
 | 画面録画（ハードウェア MP4 / GIF） | ✅ | ❌ | ✅ | ❌ |
