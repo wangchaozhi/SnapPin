@@ -27,9 +27,10 @@ public:
     virtual ~IScreenCapturer() = default;
     virtual QPixmap grab(QScreen* screen) = 0;
     // 创建指定区域的连续帧流（localRect 为屏幕局部逻辑坐标）；返回 nullptr 表示由调用方用定时器 grab 回退
-    virtual std::unique_ptr<IRegionStream> createRegionStream(QScreen* screen, const QRect& localRect, int fps)
+    virtual std::unique_ptr<IRegionStream> createRegionStream(QScreen* screen, const QRect& localRect, int fps,
+                                                              bool showCursor = false)
     {
-        Q_UNUSED(screen) Q_UNUSED(localRect) Q_UNUSED(fps)
+        Q_UNUSED(screen) Q_UNUSED(localRect) Q_UNUSED(fps) Q_UNUSED(showCursor)
         return nullptr;
     }
     // 截屏后端，取值由平台决定（Windows: "auto" = DXGI 优先，"gdi"）

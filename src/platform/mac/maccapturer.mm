@@ -226,11 +226,12 @@ namespace {
 
 class MacRegionStream : public IRegionStream {
 public:
-    MacRegionStream(CGDirectDisplayID displayId, const QRect& localRect, qreal dpr, int fps)
+    MacRegionStream(CGDirectDisplayID displayId, const QRect& localRect, qreal dpr, int fps, bool showCursor)
         : m_displayId(displayId)
         , m_localRect(localRect)
         , m_dpr(dpr)
         , m_fps(std::max(1, fps))
+        , m_showCursor(showCursor)
     {
     }
 
@@ -279,7 +280,7 @@ public:
         config.minimumFrameInterval = CMTimeMake(1, m_fps);
         config.queueDepth = 4;
         config.pixelFormat = kCVPixelFormatType_32BGRA;
-        config.showsCursor = NO;
+        config.showsCursor = m_showCursor ? YES : NO;
         config.scalesToFit = NO;
         config.captureResolution = SCCaptureResolutionBest;
         config.colorSpaceName = kCGColorSpaceSRGB;
@@ -342,6 +343,7 @@ private:
     QRect m_localRect;
     qreal m_dpr;
     int m_fps;
+    bool m_showCursor = false;
     std::mutex m_mutex;
     std::function<void(QImage)> m_callback;
     bool m_active = false;
@@ -352,11 +354,13 @@ private:
 
 } // namespace
 
-std::unique_ptr<IRegionStream> MacScreenCapturer::createRegionStream(QScreen* screen, const QRect& localRect, int fps)
+std::unique_ptr<IRegionStream> MacScreenCapturer::createRegionStream(QScreen* screen, const QRect& localRect, int fps,
+                                                                     bool showCursor)
 {
     if (!screen || localRect.isEmpty() || !CGPreflightScreenCaptureAccess())
         return nullptr;
-    return std::make_unique<MacRegionStream>(displayIdFor(screen), localRect, screen->devicePixelRatio(), fps);
+    return std::make_unique<MacRegionStream>(displayIdFor(screen), localRect, screen->devicePixelRatio(), fps,
+                                             showCursor);
 }
 
 void MacScreenCapturer::paintCursor(QPixmap& shot, QScreen* screen)
