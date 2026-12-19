@@ -1,10 +1,28 @@
 # SnapPin
 
+[![Release](https://img.shields.io/github/v/release/wangchaozhi/SnapPin?color=007aff&label=Release)](https://github.com/wangchaozhi/SnapPin/releases)
+[![CI](https://github.com/wangchaozhi/SnapPin/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/SnapPin/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnapPin/releases)
 
 [简体中文](README.md) | English | [日本語](README.ja.md)
 
-A cross-platform screenshot, screen pinning, and screen recording tool built with Qt 6, inspired by [Snipaste](https://www.snipaste.com/) (Windows / macOS / Linux).
+**A free, open-source, native C++ / Qt 6 cross-platform alternative to [Snipaste](https://www.snipaste.com/) & PixPin** — combining screenshot, annotations & beautify, screen pinning, recording-style scrolling capture, MP4/GIF screen recording, and built-in offline PP-OCRv5 & translation (Windows / macOS / Linux, zero Electron bloat).
+
+> If SnapPin saves you time, a ⭐ **Star** on GitHub helps more people discover it!
+
+## Comparison
+
+| Feature | **SnapPin** | Snipaste | PixPin | Flameshot |
+|---|:---:|:---:|:---:|:---:|
+| Free & Open Source (GPL-3.0) | ✅ 100% Free & OSS | ❌ Proprietary (Pro) | ❌ Proprietary (Paid) | ✅ Open Source |
+| Windows / macOS / Linux | ✅ All 3 Platforms | ⚠️ Linux Pro only | ❌ No Linux | ✅ All 3 Platforms |
+| Native Lightweight (C++ / Qt 6) | ✅ | ✅ | ✅ | ✅ |
+| Smart Window/UI Detection & Pin | ✅ | ✅ | ✅ | ⚠️ Basic Pinning |
+| Scrolling Capture (No Accessibility needed) | ✅ | ❌ | ✅ | ❌ |
+| Screen Recording (Hardware MP4 / GIF) | ✅ | ❌ | ✅ | ❌ |
+| Built-in Offline OCR (PP-OCRv5) & Translate | ✅ | ❌ | ✅ (Partially Paid) | ❌ |
+| Spotlight / Gaussian Blur / Beautify | ✅ | ⚠️ Basic | ✅ | ⚠️ Basic |
 
 ## Screenshots
 
