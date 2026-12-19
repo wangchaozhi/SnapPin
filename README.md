@@ -1,17 +1,27 @@
+<div align="center">
+
+<img src="resources/icons/png/snappin-256.png" width="96" height="96" alt="SnipMacaron Logo" />
+
 # SnipMacaron
+
+**Free, Open-Source, Native C++ / Qt 6 Cross-Platform Alternative to Snipaste & PixPin**  
+Screenshot · Pin to Screen · Scrolling Capture · MP4/GIF Recorder · Offline PP-OCRv5 & Translation
 
 [![Release](https://img.shields.io/github/v/release/wangchaozhi/SnipMacaron?color=007aff&label=Release)](https://github.com/wangchaozhi/SnipMacaron/releases)
 [![CI](https://github.com/wangchaozhi/SnipMacaron/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/SnipMacaron/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnipMacaron/releases)
+[![Stars](https://img.shields.io/github/stars/wangchaozhi/SnipMacaron?style=flat&color=f59e0b)](https://github.com/wangchaozhi/SnipMacaron/stargazers)
 
 **English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-**A free, open-source, native C++ / Qt 6 cross-platform alternative to [Snipaste](https://www.snipaste.com/) & PixPin** — combining screenshot, annotations & beautify, screen pinning, recording-style scrolling capture, MP4/GIF screen recording, and built-in offline PP-OCRv5 & translation (Windows / macOS / Linux, zero Electron bloat).
+[Download Latest](https://github.com/wangchaozhi/SnipMacaron/releases/latest) · [Features](#features) · [Shortcuts](#default-shortcuts) · [Installation](#installation)
 
-> If SnipMacaron saves you time, a ⭐ **Star** on GitHub helps more people discover it!
+</div>
 
-## Comparison
+> Built with native C++ & Qt 6 (zero Electron bloat) and a signature pastel macaron toolbar. If SnipMacaron saves you time, a ⭐ **Star** helps more people discover it!
+
+## Why SnipMacaron?
 
 | Feature | **SnipMacaron** | Snipaste | PixPin | Flameshot |
 |---|:---:|:---:|:---:|:---:|
@@ -26,34 +36,21 @@
 
 ## Screenshots
 
-Images from the [Zhihu project showcase](https://zhuanlan.zhihu.com/p/2095581384370828615).
-
-**Capture & Selection**
-
-![Capture & Selection](docs/images/zhihu/2095581384370828615-01.jpg)
-
-**Annotation Tools**
-
-![Annotation Tools](docs/images/zhihu/2095581384370828615-02.jpg)
-
-**Offline OCR**
-
-![Offline OCR](docs/images/zhihu/2095581384370828615-03.jpg)
-
-**Pinned Images & Context Menu**
-
-![Pinned Images & Context Menu](docs/images/zhihu/2095581384370828615-04.jpg)
+| Capture & Smart Selection | Macaron Annotation Toolbar |
+| :---: | :---: |
+| ![Capture & Selection](docs/images/zhihu/2095581384370828615-01.jpg) | ![Annotation Tools](docs/images/zhihu/2095581384370828615-02.jpg) |
+| **Offline PP-OCRv5** | **Pinned Windows & Context Menu** |
+| ![Offline OCR](docs/images/zhihu/2095581384370828615-03.jpg) | ![Pinned Images & Context Menu](docs/images/zhihu/2095581384370828615-04.jpg) |
 
 ## Features
 
-- **Screenshot**: Automatic top-level window detection; hold `Cmd`/`Ctrl` for fine-grained UI element detection (buttons, inputs, text blocks, icons detected purely from screenshot pixels without querying UI Automation — works even inside remote desktop / VMs). Edge snapping while dragging (hold `Alt` to disable temporarily), magnifier & color picker, multi-monitor / mixed-DPI support, cross-screen selection, and accurate HDR tone mapping on Windows.
-- **Annotations**: Rectangle, ellipse, line, arrow, pen, highlighter, mosaic, eraser, text, and numbered steps; preset color palette, fill toggle (solid shapes / text background), scroll wheel to adjust stroke width; select existing shapes to move, delete, or restyle; full undo/redo.
-- **Scrolling Capture**: Scroll up and down inside the selected region for automatic stitching, with support for sticky headers/footers, static sidebars in multi-pane desktop apps, and subpixel-tolerant alignment.
-- **Screen Recording (MP4 / GIF)**: Floating control bar below the selected region to switch between MP4 video and GIF, frame rate, compression presets (High / Standard / Compact), and cursor recording toggle. Supports pause/resume, automatically saves and copies the file to the clipboard upon completion (hardware-accelerated H.264 via AVFoundation on macOS and Media Foundation on Windows; zero-dependency native GIF89a encoder on all platforms).
-- **Pin to Screen**: Pin screenshots or clipboard images/text floating on top of all windows; supports zoom, opacity, rotation/flip, thumbnail mode, click-through mode, re-editing annotations, and restoring closed pins from the tray menu.
-- **Offline OCR & Translation**: Recognize Chinese/English text from the capture toolbar, pin context menu, or global hotkeys, with editable/copyable results and in-place translated overlay rendering (press `T` on a pinned image to toggle original/translation). Bundles [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR) models via ONNX Runtime for offline OCR across all three platforms; translation supports macOS native offline translation as well as OpenAI-compatible and native Gemini APIs (auto-fetched model list and per-provider secure API key storage).
-- **History & Settings**: Screenshot history, customizable global hotkeys, launch at startup (also toggleable from the tray), capture backend selection, cursor inclusion, filename pattern / default format / JPG quality / quick-save directory, system tray, and built-in auto-updater.
-- Each annotation tool remembers its last used color, stroke width, and fill state; copy an image file in Finder / File Explorer and press `F3` to pin it directly.
+- **Smart Screenshot**: Automatic top-level window detection; hold `Cmd`/`Ctrl` for fine-grained pixel-based UI element detection (works even inside remote desktops and VMs). Edge snapping while dragging (`Alt` to disable), magnifier & color picker, multi-monitor / mixed-DPI / cross-screen selection, and accurate Windows HDR / ACM tone mapping.
+- **Annotations & Beautify**: Rectangle, ellipse, line, arrow, pen, highlighter, mosaic (toggle Fill for Gaussian Blur), Spotlight, eraser, text, and numbered steps; pastel macaron palette, scroll-wheel stroke width, select/move/restyle, full undo/redo, and one-click **Beautify (`Ctrl+B`)** with rounded corners, shadow, and gradient backdrop.
+- **Recording-Style Scrolling Capture**: Continuous 30 FPS capture stream (`SCStream` on macOS, `X11RegionStream` on Linux) with zero-drift bridge stitching — scroll naturally with trackpad inertia, wheel, scrollbar, or keyboard with **no Accessibility permission required**; auto-detects sticky headers/footers and static sidebars; press `Esc` anytime to cancel.
+- **Screen Recording (MP4 / GIF)**: Floating control bar to switch between hardware-accelerated H.264 MP4 (with BT.709 color accuracy & automatic software fallback on Windows) and zero-dependency native GIF89a, 30/60 FPS, compression presets (High / Standard / Compact), cursor & click-ripple highlight, 3s countdown, resizable ready frame, and pause/resume.
+- **Pin to Screen**: Float screenshots or clipboard images/text always on top; zoom, opacity, rotate/flip, thumbnail mode, click-through, re-edit annotations, and restore closed pins from the tray.
+- **Offline OCR & Translation**: Bundled [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR) via ONNX Runtime for offline OCR across all 3 platforms; in-place translated overlay (`T` on a pinned image to toggle original/translation) powered by macOS native offline translation, OpenAI-compatible APIs, or native Gemini APIs.
+- **Polish & Productivity**: Screenshot history, customizable global hotkeys, launch at startup, system tray, built-in auto-updater, and live-switching trilingual UI (English / 简体中文 / 日本語).
 
 ## Default Shortcuts
 

@@ -1,15 +1,25 @@
+<div align="center">
+
+<img src="resources/icons/png/snappin-256.png" width="96" height="96" alt="SnipMacaron 图标" />
+
 # SnipMacaron
+
+**完全免费开源、原生 C++ / Qt 6 打造的跨平台 Snipaste & PixPin 替代工具**  
+截图 · 标注美化 · 贴图 · 录制式长截图 · MP4/GIF 录屏 · 离线 PP-OCRv5 与原地翻译
 
 [![Release](https://img.shields.io/github/v/release/wangchaozhi/SnipMacaron?color=007aff&label=Release)](https://github.com/wangchaozhi/SnipMacaron/releases)
 [![CI](https://github.com/wangchaozhi/SnipMacaron/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/SnipMacaron/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnipMacaron/releases)
+[![Stars](https://img.shields.io/github/stars/wangchaozhi/SnipMacaron?style=flat&color=f59e0b)](https://github.com/wangchaozhi/SnipMacaron/stargazers)
 
 [English](README.md) | **简体中文** | [日本語](README.ja.md)
 
-**完全免费开源、原生 C++ / Qt 6 打造的跨平台 [Snipaste](https://www.snipaste.com/) & PixPin 替代工具** —— 集截图、标注美化、贴图、录制式长截图、MP4/GIF 录屏、内置离线 OCR 与原地翻译于一体（Windows / macOS / Linux，无 Electron 臃肿依赖）。
+[下载最新版](https://github.com/wangchaozhi/SnipMacaron/releases/latest) · [功能亮点](#功能) · [快捷键](#快捷键默认) · [安装说明](#安装)
 
-> 如果觉得 SnipMacaron 好用，欢迎点个 ⭐ **Star** 支持开源开发！
+</div>
+
+> 原生 C++ / Qt 6 编写（无 Electron 臃肿依赖），招牌马卡龙配色工具栏。如果觉得 SnipMacaron 好用，欢迎点个 ⭐ **Star** 支持开源开发！
 
 ## 对比同类工具
 
@@ -26,34 +36,21 @@
 
 ## 项目截图
 
-图片来自[知乎项目介绍](https://zhuanlan.zhihu.com/p/2095581384370828615)。
-
-**截图与选区**
-
-![截图与选区](docs/images/zhihu/2095581384370828615-01.jpg)
-
-**标注工具**
-
-![标注工具](docs/images/zhihu/2095581384370828615-02.jpg)
-
-**离线 OCR**
-
-![离线 OCR](docs/images/zhihu/2095581384370828615-03.jpg)
-
-**贴图与右键菜单**
-
-![贴图与右键菜单](docs/images/zhihu/2095581384370828615-04.jpg)
+| 截图与智能选区 | 马卡龙标注工具栏 |
+| :---: | :---: |
+| ![截图与选区](docs/images/zhihu/2095581384370828615-01.jpg) | ![标注工具](docs/images/zhihu/2095581384370828615-02.jpg) |
+| **内置离线 OCR** | **贴图与右键菜单** |
+| ![离线 OCR](docs/images/zhihu/2095581384370828615-03.jpg) | ![贴图与右键菜单](docs/images/zhihu/2095581384370828615-04.jpg) |
 
 ## 功能
 
-- **截图**：默认自动识别顶层窗口，按住 `Cmd`/`Ctrl` 可细化识别窗口内的按钮、输入框、文字段落、图标（只按截图像素识别，不查询 UI Automation，远程桌面 / 虚拟机里同样有效）；拖拽框选时边缘自动吸附窗口 / 控件（按住 `Alt` 暂不吸附），放大镜取色，多屏 / 混合 DPI，选区可以跨屏幕；Windows 开启 HDR 时截图颜色、亮度和屏幕一致
-- **标注**：矩形、椭圆、直线、箭头、画笔、荧光笔、马赛克、橡皮擦、文字、序号；预设色板、填充（实心图形 / 文字底色）、滚轮调粗细；可选中已画标注移动 / 删除 / 改样式，撤销重做
-- **长截图**：选区内上下滚动，自动拼接（支持识别吸顶标题栏 / 底部工具栏、左右固定侧边栏与亚像素容错对齐）
-- **录屏（MP4 / GIF）**：选区悬浮控制条一键切换 MP4 视频或 GIF 动图、帧率、压缩档位（高清 / 标准 / 小体积）及鼠标指针开关；支持暂停/继续，完成后自动保存并复制文件到剪贴板（macOS 使用 AVFoundation 硬件编码、Windows 使用 Media Foundation、GIF 为零依赖原生编码）
-- **贴图**：截图或剪贴板内容贴在屏幕上，缩放、透明度、旋转 / 翻转、缩略图、鼠标穿透、再次编辑标注；关闭的贴图可从托盘恢复
-- **识别文字（OCR）与翻译**：截图工具栏、贴图右键菜单或“截图识字 / 截图翻译”快捷键，识别选区里的中英文，结果可编辑、复制或直接将译文覆盖显示在原图位置（贴图按 `T` 在原文与译文间切换）。内置 [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR) 模型离线识别；翻译支持 macOS 本机离线系统翻译，以及 OpenAI 兼容与 Gemini 原生 API（自动获取模型列表、按供应商独立安全保存 API Key）
-- **截图历史**、设置（快捷键、开机自启（托盘菜单里也能直接开关）、截屏方式、截图带鼠标指针、文件名格式 / 默认格式 / JPG 质量 / 快速保存目录）、托盘、自动更新
-- 每个标注工具各自记住上次用的颜色、粗细和填充；在资源管理器里复制图片文件后按 F3 直接贴出来
+- **智能截图**：自动识别顶层窗口，按住 `Cmd`/`Ctrl` 可按截图像素细化识别按钮、输入框、文字块与图标（不依赖 UI Automation，远程桌面/虚拟机同样有效）；边缘吸附（`Alt` 暂禁）、放大镜取色、多屏/混合 DPI/跨屏选区，以及 Windows HDR / ACM 色彩准确映射。
+- **标注与一键美化**：矩形、椭圆、直线、箭头、画笔、荧光笔、马赛克（勾选填充切换高斯模糊）、聚光灯、橡皮擦、文字、序号；马卡龙色板、滚轮调粗细、选中移动/改样式、撤销重做，支持 `Ctrl+B` 一键添加圆角、阴影与渐变背景美化导出。
+- **录制式长截图**：macOS 原生 `SCStream` / Linux `X11RegionStream` 30 FPS 持续采帧 + 零漂移桥接拼接，**无需辅助功能权限**，触控板惯性、滚轮、拖滚动条、键盘翻页均可自然滚动，自动剔除吸顶栏与左右侧边栏，随时按 `Esc` 退出。
+- **录屏（MP4 / GIF）**：悬浮控制条一键切换 MP4 硬件编码（BT.709 标准色彩，Windows 硬件失败自动回退软编）与零依赖原生 GIF89a，支持 30/60 FPS、三档压缩预设、鼠标指针与点击波纹动效、3 秒倒计时、准备态拖边微调与暂停/继续。
+- **贴图**：截图或剪贴板图文置顶贴在屏幕上，支持缩放、透明度、旋转/翻转、缩略图、鼠标穿透、二次标注及托盘恢复。
+- **离线 OCR 与原地翻译**：内置 [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR) + ONNX Runtime 三端离线识字；支持 macOS 本机离线翻译、OpenAI 兼容及 Gemini 原生 API，贴图上按 `T` 键在原文与译文间一键切换。
+- **效率与多语言**：截图历史、自定义全局快捷键、开机自启、系统托盘、自动更新，以及中 / 英 / 日三语界面实时热切换。
 
 ## 快捷键（默认）
 

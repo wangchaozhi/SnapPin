@@ -1,15 +1,25 @@
+<div align="center">
+
+<img src="resources/icons/png/snappin-256.png" width="96" height="96" alt="SnipMacaron Logo" />
+
 # SnipMacaron
+
+**完全無料・オープンソースのネイティブ C++ / Qt 6 製 Snipaste & PixPin 代替ツール**  
+スクリーンショット · ピン留め · 録画式スクロールキャプチャ · MP4/GIF 録画 · オフライン OCR ＆ 翻訳
 
 [![Release](https://img.shields.io/github/v/release/wangchaozhi/SnipMacaron?color=007aff&label=Release)](https://github.com/wangchaozhi/SnipMacaron/releases)
 [![CI](https://github.com/wangchaozhi/SnipMacaron/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/SnipMacaron/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnipMacaron/releases)
+[![Stars](https://img.shields.io/github/stars/wangchaozhi/SnipMacaron?style=flat&color=f59e0b)](https://github.com/wangchaozhi/SnipMacaron/stargazers)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **日本語**
 
-**完全無料・オープンソースのネイティブ C++ / Qt 6 製 [Snipaste](https://www.snipaste.com/) & PixPin 代替ツール** —— スクリーンショット、注釈・美化、ピン留め、録画式スクロールキャプチャ、MP4/GIF 画面録画、内蔵オフライン OCR ＆ 翻訳を 1 つに統合（Windows / macOS / Linux 対応、Electron 不使用）。
+[最新版をダウンロード](https://github.com/wangchaozhi/SnipMacaron/releases/latest) · [主な機能](#主な機能) · [ショートカット](#デフォルトのショートカット) · [インストール](#インストール)
 
-> SnipMacaron が役に立ったら、ぜひ GitHub で ⭐ **Star** を押して応援してください！
+</div>
+
+> Electron 不使用の軽量ネイティブ C++ / Qt 6 製。SnipMacaron が役に立ったら、ぜひ GitHub で ⭐ **Star** を押して応援してください！
 
 ## 他ツールとの比較
 
@@ -26,23 +36,11 @@
 
 ## スクリーンショット
 
-画像は [Zhihu 紹介記事](https://zhuanlan.zhihu.com/p/2095581384370828615) より。
-
-**キャプチャと選択範囲**
-
-![キャプチャと選択範囲](docs/images/zhihu/2095581384370828615-01.jpg)
-
-**注釈ツール**
-
-![注釈ツール](docs/images/zhihu/2095581384370828615-02.jpg)
-
-**オフライン OCR**
-
-![オフライン OCR](docs/images/zhihu/2095581384370828615-03.jpg)
-
-**ピン留めとコンテキストメニュー**
-
-![ピン留めとコンテキストメニュー](docs/images/zhihu/2095581384370828615-04.jpg)
+| キャプチャと選択範囲 | マカロン注釈ツールバー |
+| :---: | :---: |
+| ![キャプチャと選択範囲](docs/images/zhihu/2095581384370828615-01.jpg) | ![注釈ツール](docs/images/zhihu/2095581384370828615-02.jpg) |
+| **オフライン OCR** | **ピン留めとコンテキストメニュー** |
+| ![オフライン OCR](docs/images/zhihu/2095581384370828615-03.jpg) | ![ピン留めとコンテキストメニュー](docs/images/zhihu/2095581384370828615-04.jpg) |
 
 ## 主な機能
 
