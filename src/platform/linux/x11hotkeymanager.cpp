@@ -1,6 +1,7 @@
 #include "linuxplatform.h"
 
 #include <QCoreApplication>
+#include <algorithm>
 #include <cstdlib>
 
 namespace {
@@ -42,13 +43,17 @@ xcb_keycode_t toKeycode(xcb_connection_t* conn, uint32_t keysym)
     if (!r)
         return 0;
     const xcb_keysym_t* syms = xcb_get_keyboard_mapping_keysyms(r);
+    const int totalSyms = xcb_get_keyboard_mapping_keysyms_length(r);
     const int perCode = r->keysyms_per_keycode;
     xcb_keycode_t found = 0;
-    for (int i = 0; i < count && !found; ++i) {
-        for (int j = 0; j < perCode; ++j) {
-            if (syms[i * perCode + j] == keysym) {
-                found = xcb_keycode_t(setup->min_keycode + i);
-                break;
+    if (perCode > 0) {
+        const int maxCodes = std::min(count, totalSyms / perCode);
+        for (int i = 0; i < maxCodes && !found; ++i) {
+            for (int j = 0; j < perCode; ++j) {
+                if (syms[i * perCode + j] == keysym) {
+                    found = xcb_keycode_t(setup->min_keycode + i);
+                    break;
+                }
             }
         }
     }
@@ -66,20 +71,26 @@ quint32 grabKey(xcb_keycode_t code, uint16_t mods)
 X11HotkeyManager::X11HotkeyManager(xcb_connection_t* conn, QObject* parent)
     : IHotkeyManager(parent)
     , m_conn(conn)
-    , m_root(xcb_setup_roots_iterator(xcb_get_setup(conn)).data->root)
+    , m_root(XCB_NONE)
 {
-    QCoreApplication::instance()->installNativeEventFilter(this);
+    if (m_conn) {
+        if (const xcb_screen_t* scr = xcb_setup_roots_iterator(xcb_get_setup(m_conn)).data)
+            m_root = scr->root;
+    }
+    if (auto* app = QCoreApplication::instance())
+        app->installNativeEventFilter(this);
 }
 
 X11HotkeyManager::~X11HotkeyManager()
 {
     unregisterAll();
-    QCoreApplication::instance()->removeNativeEventFilter(this);
+    if (auto* app = QCoreApplication::instance())
+        app->removeNativeEventFilter(this);
 }
 
 bool X11HotkeyManager::registerHotkey(const QString& actionId, const QKeySequence& seq)
 {
-    if (seq.isEmpty())
+    if (!m_conn || m_root == XCB_NONE || seq.isEmpty())
         return false;
     const QKeyCombination combo = seq[0];
     const uint32_t keysym = toKeysym(combo.key());

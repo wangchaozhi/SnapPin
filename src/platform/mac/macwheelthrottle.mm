@@ -143,8 +143,16 @@ bool MacWheelThrottle::start(QScreen* screen, const QRect& localPhysRect)
         }
         CFRunLoopRef rl = CFRunLoopGetCurrent();
         CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(nullptr, g_tap, 0);
+        if (!source) {
+            CFMachPortInvalidate(g_tap);
+            CFRelease(g_tap);
+            g_tap = nullptr;
+            ready.set_value(nullptr);
+            return;
+        }
         CFRunLoopAddSource(rl, source, kCFRunLoopCommonModes);
         CGEventTapEnable(g_tap, true);
+        CFRetain(rl);
         // 在 RunLoop 真正进入循环后再通知主线程，避免 stop() 在 CFRunLoopRun() 之前调用 CFRunLoopStop() 导致死锁
         CFRunLoopPerformBlock(rl, kCFRunLoopCommonModes, ^{ ready.set_value(rl); });
         CFRunLoopWakeUp(rl);
@@ -152,6 +160,7 @@ bool MacWheelThrottle::start(QScreen* screen, const QRect& localPhysRect)
         CGEventTapEnable(g_tap, false);
         CFRunLoopRemoveSource(rl, source, kCFRunLoopCommonModes);
         CFRelease(source);
+        CFMachPortInvalidate(g_tap);
         CFRelease(g_tap);
         g_tap = nullptr;
     });
@@ -170,7 +179,10 @@ void MacWheelThrottle::stop()
     if (m_runLoop)
         CFRunLoopStop(CFRunLoopRef(m_runLoop));
     m_thread.join();
-    m_runLoop = nullptr;
+    if (m_runLoop) {
+        CFRelease(CFRunLoopRef(m_runLoop));
+        m_runLoop = nullptr;
+    }
     g_pending = 0;
 }
 

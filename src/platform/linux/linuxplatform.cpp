@@ -63,6 +63,7 @@ public:
 
     bool start(std::function<void(QImage)> onFrame) override
     {
+        stop();
         if (m_physRect.isEmpty())
             return false;
         m_conn = xcb_connect(nullptr, nullptr);
@@ -124,6 +125,8 @@ public:
 private:
     QImage grabOnce()
     {
+        if (!m_conn || xcb_connection_has_error(m_conn))
+            return {};
         const int x = m_physRect.x();
         const int y = m_physRect.y();
         const int w = m_physRect.width();
@@ -136,13 +139,18 @@ private:
             return {};
         QImage img;
         const int len = xcb_get_image_data_length(r);
-        if ((r->depth == 24 || r->depth == 32) && len >= w * h * 4) {
+        const size_t rowBytes = size_t(w) * 4;
+        const size_t totalBytes = rowBytes * size_t(h);
+        if ((r->depth == 24 || r->depth == 32) && len >= 0 && size_t(len) >= totalBytes) {
             img = QImage(w, h, QImage::Format_RGB32);
             if (!img.isNull()) {
                 const uint8_t* src = xcb_get_image_data(r);
-                const size_t rowBytes = size_t(w) * 4;
-                for (int row = 0; row < h; ++row)
-                    std::memcpy(img.scanLine(row), src + size_t(row) * rowBytes, rowBytes);
+                if (size_t(img.bytesPerLine()) == rowBytes) {
+                    std::memcpy(img.bits(), src, totalBytes);
+                } else {
+                    for (int row = 0; row < h; ++row)
+                        std::memcpy(img.scanLine(row), src + size_t(row) * rowBytes, rowBytes);
+                }
             }
         }
         free(r);
@@ -166,6 +174,8 @@ private:
     {
         const auto interval = std::chrono::milliseconds(std::max(16, 1000 / m_fps));
         while (true) {
+            if (!m_conn || xcb_connection_has_error(m_conn))
+                break;
             auto nextTick = std::chrono::steady_clock::now() + interval;
             QImage frame = grabOnce();
             if (!frame.isNull() && m_callback)
@@ -238,6 +248,8 @@ bool compositorRunning(xcb_connection_t* conn)
     if (!conn)
         return false;
     const xcb_atom_t cm = internAtom(conn, "_NET_WM_CM_S0");
+    if (cm == XCB_ATOM_NONE)
+        return false;
     xcb_get_selection_owner_reply_t* owner = xcb_get_selection_owner_reply(conn, xcb_get_selection_owner(conn, cm), nullptr);
     const bool composited = owner && owner->owner != XCB_NONE;
     free(owner);
@@ -259,14 +271,24 @@ public:
     {
         if (e->type() == QEvent::Show) { // 窗口每次映射前都设一次，重建原生窗口后也有效
             if (xcb_connection_t* conn = x11Connection()) {
-                const auto wid = xcb_window_t(static_cast<QWidget*>(obj)->winId());
-                xcb_change_property(conn, XCB_PROP_MODE_REPLACE, wid, internAtom(conn, "_KDE_NET_WM_BLUR_BEHIND_REGION"),
-                                    XCB_ATOM_CARDINAL, 32, 0, nullptr);
-                xcb_flush(conn);
+                if (m_conn != conn) {
+                    m_conn = conn;
+                    m_blurAtom = internAtom(conn, "_KDE_NET_WM_BLUR_BEHIND_REGION");
+                }
+                if (m_blurAtom != XCB_ATOM_NONE) {
+                    const auto wid = xcb_window_t(static_cast<QWidget*>(obj)->winId());
+                    xcb_change_property(conn, XCB_PROP_MODE_REPLACE, wid, m_blurAtom,
+                                        XCB_ATOM_CARDINAL, 32, 0, nullptr);
+                    xcb_flush(conn);
+                }
             }
         }
         return false;
     }
+
+private:
+    xcb_connection_t* m_conn = nullptr;
+    xcb_atom_t m_blurAtom = XCB_ATOM_NONE;
 };
 
 QString autostartPath()
@@ -319,7 +341,10 @@ bool linuxQueryGlobalMouseButtons(bool& leftDown, bool& rightDown)
     xcb_connection_t* conn = isWayland() ? nullptr : x11Connection();
     if (!conn)
         return false;
-    const xcb_window_t root = xcb_setup_roots_iterator(xcb_get_setup(conn)).data->root;
+    const xcb_screen_t* scr = xcb_setup_roots_iterator(xcb_get_setup(conn)).data;
+    if (!scr)
+        return false;
+    const xcb_window_t root = scr->root;
     xcb_query_pointer_reply_t* r = xcb_query_pointer_reply(conn, xcb_query_pointer(conn, root), nullptr);
     if (!r)
         return false;

@@ -47,7 +47,9 @@ public:
             QStringLiteral("-r"), QString::number(m_fps),
             QStringLiteral("-i"), QStringLiteral("pipe:0"),
             QStringLiteral("-c:v"), QStringLiteral("libx264"),
+            QStringLiteral("-vf"), QStringLiteral("scale=out_color_matrix=bt709:out_range=tv"),
             QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
+            QStringLiteral("-color_range"), QStringLiteral("tv"),
             QStringLiteral("-colorspace"), QStringLiteral("bt709"),
             QStringLiteral("-color_primaries"), QStringLiteral("bt709"),
             QStringLiteral("-color_trc"), QStringLiteral("bt709"),
@@ -68,7 +70,7 @@ public:
 
     bool addFrame(const QImage& frameIn, qint64 timestampMs) override
     {
-        if (!m_opened || !m_proc)
+        if (!m_opened || !m_proc || frameIn.isNull())
             return false;
         QImage img = frameIn.format() == QImage::Format_RGB32 ? frameIn : frameIn.convertToFormat(QImage::Format_RGB32);
         if (std::abs(img.width() - m_width) <= 1 && std::abs(img.height() - m_height) <= 1) {
@@ -104,9 +106,18 @@ public:
         m_lastFrame = QImage();
         bool ok = false;
         if (m_proc) {
-            m_proc->closeWriteChannel();
-            ok = m_proc->waitForFinished(15000) && m_proc->exitCode() == 0;
-            if (!ok)
+            if (m_proc->state() == QProcess::Running)
+                m_proc->closeWriteChannel();
+            const bool finished = m_proc->state() == QProcess::NotRunning || m_proc->waitForFinished(15000);
+            if (!finished) {
+                m_proc->terminate();
+                if (!m_proc->waitForFinished(2000)) {
+                    m_proc->kill();
+                    m_proc->waitForFinished(2000);
+                }
+            }
+            ok = finished && m_proc->exitStatus() == QProcess::NormalExit && m_proc->exitCode() == 0;
+            if (!ok && m_error.isEmpty())
                 m_error = QStringLiteral("ffmpeg 编码未正常结束");
             m_proc.reset();
         }
@@ -118,15 +129,31 @@ public:
 private:
     bool writeRawFrame(const QImage& img)
     {
+        if (m_proc->state() != QProcess::Running) {
+            m_error = QStringLiteral("写入 ffmpeg 管道失败");
+            return false;
+        }
         const qint64 rowBytes = qint64(m_width) * 4;
-        for (int y = 0; y < m_height; ++y) {
-            if (m_proc->write(reinterpret_cast<const char*>(img.constScanLine(y)), rowBytes) != rowBytes) {
+        if (img.bytesPerLine() == rowBytes) {
+            const qint64 totalBytes = rowBytes * m_height;
+            if (m_proc->write(reinterpret_cast<const char*>(img.constBits()), totalBytes) != totalBytes) {
+                m_error = QStringLiteral("写入 ffmpeg 管道失败");
+                return false;
+            }
+        } else {
+            for (int y = 0; y < m_height; ++y) {
+                if (m_proc->write(reinterpret_cast<const char*>(img.constScanLine(y)), rowBytes) != rowBytes) {
+                    m_error = QStringLiteral("写入 ffmpeg 管道失败");
+                    return false;
+                }
+            }
+        }
+        if (m_proc->bytesToWrite() > 8 * 1024 * 1024) {
+            if (!m_proc->waitForBytesWritten(3000) && m_proc->state() != QProcess::Running) {
                 m_error = QStringLiteral("写入 ffmpeg 管道失败");
                 return false;
             }
         }
-        if (m_proc->bytesToWrite() > 8 * 1024 * 1024)
-            m_proc->waitForBytesWritten(3000);
         return true;
     }
 
