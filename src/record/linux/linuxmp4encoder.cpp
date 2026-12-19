@@ -3,6 +3,7 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -28,11 +29,16 @@ public:
         m_width = std::max(2, width & ~1);
         m_height = std::max(2, height & ~1);
         m_fps = qBound(5, fps, 60);
+        m_writtenFrames = 0;
+        m_lastFrame = QImage();
         m_error.clear();
 
         const int q = qBound(0, quality, 2);
         const QString crf = (q == 0) ? QStringLiteral("27") : (q == 1 ? QStringLiteral("23") : QStringLiteral("19"));
         m_proc = std::make_unique<QProcess>();
+        // 丢弃 stdout/stderr，避免长时间录屏时 ffmpeg 日志写满 64KB 管道缓冲区导致死锁
+        m_proc->setStandardOutputFile(QProcess::nullDevice());
+        m_proc->setStandardErrorFile(QProcess::nullDevice());
         const QStringList args = {
             QStringLiteral("-y"),
             QStringLiteral("-f"), QStringLiteral("rawvideo"),
@@ -42,6 +48,9 @@ public:
             QStringLiteral("-i"), QStringLiteral("pipe:0"),
             QStringLiteral("-c:v"), QStringLiteral("libx264"),
             QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
+            QStringLiteral("-colorspace"), QStringLiteral("bt709"),
+            QStringLiteral("-color_primaries"), QStringLiteral("bt709"),
+            QStringLiteral("-color_trc"), QStringLiteral("bt709"),
             QStringLiteral("-preset"), QStringLiteral("veryfast"),
             QStringLiteral("-crf"), crf,
             QStringLiteral("-movflags"), QStringLiteral("+faststart"),
@@ -57,7 +66,7 @@ public:
         return true;
     }
 
-    bool addFrame(const QImage& frameIn, qint64) override
+    bool addFrame(const QImage& frameIn, qint64 timestampMs) override
     {
         if (!m_opened || !m_proc)
             return false;
@@ -69,13 +78,21 @@ public:
         if (img.width() != m_width || img.height() != m_height)
             img = img.scaled(m_width, m_height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 
-        const qint64 rowBytes = qint64(m_width) * 4;
-        for (int y = 0; y < m_height; ++y) {
-            if (m_proc->write(reinterpret_cast<const char*>(img.constScanLine(y)), rowBytes) != rowBytes) {
-                m_error = QStringLiteral("写入 ffmpeg 管道失败");
-                return false;
+        // 上层 VFR 会跳过连续静止帧，rawvideo 管道是恒定帧率，需按真实时间戳补齐静止帧以保证播放时长准确
+        if (!m_lastFrame.isNull() && timestampMs > 0) {
+            const qint64 targetIdx = std::llround(double(timestampMs) * double(m_fps) / 1000.0);
+            const qint64 gap = qBound<qint64>(0, targetIdx - m_writtenFrames, qint64(m_fps) * 5);
+            for (qint64 i = 0; i < gap; ++i) {
+                if (!writeRawFrame(m_lastFrame))
+                    return false;
+                ++m_writtenFrames;
             }
         }
+
+        if (!writeRawFrame(img))
+            return false;
+        m_lastFrame = std::move(img);
+        ++m_writtenFrames;
         return true;
     }
 
@@ -84,6 +101,7 @@ public:
         if (!m_opened)
             return true;
         m_opened = false;
+        m_lastFrame = QImage();
         bool ok = false;
         if (m_proc) {
             m_proc->closeWriteChannel();
@@ -98,10 +116,26 @@ public:
     QString lastError() const override { return m_error; }
 
 private:
+    bool writeRawFrame(const QImage& img)
+    {
+        const qint64 rowBytes = qint64(m_width) * 4;
+        for (int y = 0; y < m_height; ++y) {
+            if (m_proc->write(reinterpret_cast<const char*>(img.constScanLine(y)), rowBytes) != rowBytes) {
+                m_error = QStringLiteral("写入 ffmpeg 管道失败");
+                return false;
+            }
+        }
+        if (m_proc->bytesToWrite() > 8 * 1024 * 1024)
+            m_proc->waitForBytesWritten(3000);
+        return true;
+    }
+
     std::unique_ptr<QProcess> m_proc;
     int m_width = 0;
     int m_height = 0;
     int m_fps = 30;
+    qint64 m_writtenFrames = 0;
+    QImage m_lastFrame;
     bool m_opened = false;
     QString m_error;
 };

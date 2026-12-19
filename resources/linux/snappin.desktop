@@ -1,8 +1,25 @@
 [Desktop Entry]
 Type=Application
 Name=SnapPin
-Comment=截图 + 贴图工具
+Comment=Screenshot, Pin, OCR & Screen Recording Tool
+Comment[zh_CN]=截图、贴图、OCR 识字与录屏工具
+Comment[ja]=スクリーンショット・ピン留め・OCR・画面録画ツール
 Exec=SnapPin
 Icon=snappin
 Terminal=false
+StartupWMClass=SnapPin
 Categories=Utility;Graphics;
+Keywords=screenshot;pin;ocr;record;gif;mp4;screen;截图;贴图;录屏;
+Actions=Capture;Record;
+
+[Desktop Action Capture]
+Name=Screenshot
+Name[zh_CN]=截图
+Name[ja]=スクリーンショット
+Exec=SnapPin capture
+
+[Desktop Action Record]
+Name=Screen Record
+Name[zh_CN]=录屏
+Name[ja]=画面録画
+Exec=SnapPin record

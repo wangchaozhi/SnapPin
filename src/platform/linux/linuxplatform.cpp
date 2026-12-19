@@ -1,10 +1,14 @@
 #include "linuxplatform.h"
 
 #include <QCoreApplication>
+#include <QCursor>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPolygonF>
 #include <QScreen>
 #include <QStandardPaths>
 #include <QWidget>
@@ -18,6 +22,7 @@ namespace {
 class X11ScreenCapturer : public IScreenCapturer {
 public:
     QPixmap grab(QScreen* screen) override { return screen->grabWindow(0); }
+    void paintCursor(QPixmap& shot, QScreen* screen) override { paintLinuxCursor(shot, screen); }
 };
 
 class NullWindowFinder : public IWindowFinder {
@@ -108,14 +113,46 @@ QString autostartEntry()
 QRect nativeScreenRect(QScreen* screen)
 {
     const QRect g = screen->geometry();
-    return QRect(g.topLeft(), (QSizeF(g.size()) * screen->devicePixelRatio()).toSize());
+    const qreal dpr = screen->devicePixelRatio();
+    return QRectF(g.x() * dpr, g.y() * dpr, g.width() * dpr, g.height() * dpr).toRect();
+}
+
+void paintLinuxCursor(QPixmap& shot, QScreen* screen)
+{
+    if (shot.isNull() || !screen)
+        return;
+    const QRect geom = screen->geometry();
+    const QPoint globalPos = QCursor::pos();
+    if (!geom.adjusted(-32, -32, 32, 32).contains(globalPos))
+        return;
+
+    const QPointF pos(globalPos - geom.topLeft());
+    const QPolygonF arrow = {
+        QPointF(0.0, 0.0),   QPointF(0.0, 17.0), QPointF(4.2, 13.2), QPointF(7.2, 19.2),
+        QPointF(9.6, 18.0),  QPointF(6.6, 12.2), QPointF(12.2, 12.2),
+    };
+
+    QPainter p(&shot);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(pos);
+    // 轻微阴影 + 白描边黑箭，深浅背景下都清晰
+    p.save();
+    p.translate(1.0, 1.5);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0, 0, 0, 70));
+    p.drawPolygon(arrow);
+    p.restore();
+    p.setPen(QPen(Qt::white, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(QColor(22, 24, 28));
+    p.drawPolygon(arrow);
 }
 
 QString WaylandHotkeyManager::unavailableReason() const
 {
+    const QString exe = qEnvironmentVariable("APPIMAGE", QCoreApplication::applicationFilePath());
     return tr("Wayland 桌面不允许程序注册全局快捷键。\n"
-              "请在系统设置的键盘快捷键里添加自定义快捷键，命令填写：\n%1 capture")
-        .arg(qEnvironmentVariable("APPIMAGE", QCoreApplication::applicationFilePath()));
+              "请在系统设置的键盘快捷键里添加自定义快捷键，命令填写：\n%1 capture（录屏：%1 record）")
+        .arg(exe);
 }
 
 Platform createPlatform()

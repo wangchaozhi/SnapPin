@@ -15,7 +15,7 @@
   "SnapPin %1\n单击或按 %2 截图，中键贴剪贴板": "SnapPin %1\nClick or press %2 to capture, middle-click to pin clipboard",
   "SnapPin 已更新": "SnapPin Updated",
   "SnapPin 更新": "SnapPin Update",
-  "Wayland 桌面不允许程序注册全局快捷键。\n请在系统设置的键盘快捷键里添加自定义快捷键，命令填写：\n%1 capture": "Wayland does not allow apps to register global hotkeys.\nAdd a custom shortcut in System Settings with command:\n%1 capture",
+  "Wayland 桌面不允许程序注册全局快捷键。\n请在系统设置的键盘快捷键里添加自定义快捷键，命令填写：\n%1 capture（录屏：%1 record）": "Wayland does not allow apps to register global hotkeys.\nAdd a custom shortcut in System Settings with command:\n%1 capture (Record: %1 record)",
   "macOS 系统翻译": "macOS System Translation",
   "macOS 系统翻译（本机离线）": "macOS System Translation (Offline)",
   "macOS 系统翻译（需要 macOS 26）": "macOS System Translation (Requires macOS 26)",

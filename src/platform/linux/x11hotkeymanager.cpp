@@ -19,6 +19,7 @@ uint32_t toKeysym(Qt::Key key)
     if (key >= Qt::Key_0 && key <= Qt::Key_9)
         return uint32_t(key);
     switch (key) {
+    case Qt::Key_Escape: return 0xff1b;
     case Qt::Key_Print: return 0xff61;
     case Qt::Key_Space: return 0x20;
     case Qt::Key_Insert: return 0xff63;
@@ -104,11 +105,31 @@ bool X11HotkeyManager::registerHotkey(const QString& actionId, const QKeySequenc
             xcb_flush(m_conn);
             return false;
         }
-        done.append({code, uint16_t(mods | lock)});
+        done.append({code, uint16_t(mods | lock), actionId});
     }
     m_grabs += done;
     m_ids.insert(grabKey(code, mods), actionId);
     return true;
+}
+
+void X11HotkeyManager::unregisterHotkey(const QString& actionId)
+{
+    bool changed = false;
+    for (int i = m_grabs.size() - 1; i >= 0; --i) {
+        if (m_grabs[i].actionId == actionId) {
+            xcb_ungrab_key(m_conn, m_grabs[i].keycode, m_root, m_grabs[i].mods);
+            m_grabs.removeAt(i);
+            changed = true;
+        }
+    }
+    for (auto it = m_ids.begin(); it != m_ids.end();) {
+        if (it.value() == actionId)
+            it = m_ids.erase(it);
+        else
+            ++it;
+    }
+    if (changed)
+        xcb_flush(m_conn);
 }
 
 void X11HotkeyManager::unregisterAll()
