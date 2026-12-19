@@ -4,7 +4,7 @@
 
 # SnipMacaron
 
-**Free, Open-Source, Native C++ / Qt 6 Cross-Platform Alternative to Snipaste & PixPin**  
+**Free, Open-Source, Native C++ Cross-Platform Alternative to Snipaste & PixPin**  
 Screenshot · Pin to Screen · Scrolling Capture · MP4/GIF Recorder · Offline PP-OCRv5 & Translation
 
 [![Release](https://img.shields.io/github/v/release/wangchaozhi/SnipMacaron?color=007aff&label=Release)](https://github.com/wangchaozhi/SnipMacaron/releases)
@@ -19,7 +19,7 @@ Screenshot · Pin to Screen · Scrolling Capture · MP4/GIF Recorder · Offline 
 
 </div>
 
-> Built with native C++ & Qt 6 (zero Electron bloat) and a signature pastel macaron toolbar. If SnipMacaron saves you time, a ⭐ **Star** helps more people discover it!
+> Built with native C++ (zero Electron bloat) and a signature pastel macaron toolbar. If SnipMacaron saves you time, a ⭐ **Star** helps more people discover it!
 
 ## Why SnipMacaron?
 
@@ -27,7 +27,7 @@ Screenshot · Pin to Screen · Scrolling Capture · MP4/GIF Recorder · Offline 
 |---|:---:|:---:|:---:|:---:|
 | Free & Open Source (GPL-3.0) | ✅ 100% Free & OSS | ❌ Proprietary (Pro) | ❌ Proprietary (Paid) | ✅ Open Source |
 | Windows / macOS / Linux | ✅ All 3 Platforms | ⚠️ Linux Pro only | ❌ No Linux | ✅ All 3 Platforms |
-| Native Lightweight (C++ / Qt 6) | ✅ | ✅ | ✅ | ✅ |
+| Native Lightweight (C++) | ✅ | ✅ | ✅ | ✅ |
 | Smart Window/UI Detection & Pin | ✅ | ✅ | ✅ | ⚠️ Basic Pinning |
 | Scrolling Capture (No Accessibility needed) | ✅ | ❌ | ✅ | ❌ |
 | Screen Recording (Hardware MP4 / GIF) | ✅ | ❌ | ✅ | ❌ |

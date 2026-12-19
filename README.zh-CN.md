@@ -4,7 +4,7 @@
 
 # SnipMacaron
 
-**完全免费开源、原生 C++ / Qt 6 打造的跨平台 Snipaste & PixPin 替代工具**  
+**完全免费开源、原生 C++ 打造的跨平台 Snipaste & PixPin 替代工具**  
 截图 · 标注美化 · 贴图 · 录制式长截图 · MP4/GIF 录屏 · 离线 PP-OCRv5 与原地翻译
 
 [![Release](https://img.shields.io/github/v/release/wangchaozhi/SnipMacaron?color=007aff&label=Release)](https://github.com/wangchaozhi/SnipMacaron/releases)
@@ -19,7 +19,7 @@
 
 </div>
 
-> 原生 C++ / Qt 6 编写（无 Electron 臃肿依赖），招牌马卡龙配色工具栏。如果觉得 SnipMacaron 好用，欢迎点个 ⭐ **Star** 支持开源开发！
+> 原生 C++ 编写（无 Electron 臃肿依赖），招牌马卡龙配色工具栏。如果觉得 SnipMacaron 好用，欢迎点个 ⭐ **Star** 支持开源开发！
 
 ## 对比同类工具
 
@@ -27,7 +27,7 @@
 |---|:---:|:---:|:---:|:---:|
 | 开源免费（GPL-3.0） | ✅ 完全免费开源 | ❌ 闭源（Pro 收费） | ❌ 闭源（会员收费） | ✅ 开源 |
 | 跨平台（Win / macOS / Linux） | ✅ 原生三端 | ⚠️ Linux 仅 Pro | ❌ 暂无 Linux | ✅ 三端 |
-| 原生轻量化（C++ / Qt 6） | ✅ | ✅ | ✅ | ✅ |
+| 原生轻量化（C++） | ✅ | ✅ | ✅ | ✅ |
 | 窗口/像素级元素识别 + 贴图 | ✅ | ✅ | ✅ | ⚠️ 贴图能力较弱 |
 | 录制式长截图（无需辅助功能权限） | ✅ | ❌ | ✅ | ❌ |
 | 屏幕录制（MP4 硬件编码 / GIF） | ✅ | ❌ | ✅ | ❌ |
