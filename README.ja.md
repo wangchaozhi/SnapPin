@@ -1,10 +1,28 @@
 # SnapPin
 
+[![Release](https://img.shields.io/github/v/release/wangchaozhi/SnapPin?color=007aff&label=Release)](https://github.com/wangchaozhi/SnapPin/releases)
+[![CI](https://github.com/wangchaozhi/SnapPin/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/SnapPin/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnapPin/releases)
 
 [简体中文](README.md) | [English](README.en.md) | 日本語
 
-Qt 6 で構築されたクロスプラットフォーム対応のスクリーンショット・ピン留め・画面録画ツール（Windows / macOS / Linux）。[Snipaste](https://www.snipaste.com/) に着想を得て開発されています。
+**完全無料・オープンソースのネイティブ C++ / Qt 6 製 [Snipaste](https://www.snipaste.com/) & PixPin 代替ツール** —— スクリーンショット、注釈・美化、ピン留め、録画式スクロールキャプチャ、MP4/GIF 画面録画、内蔵オフライン OCR ＆ 翻訳を 1 つに統合（Windows / macOS / Linux 対応、Electron 不使用）。
+
+> SnapPin が役に立ったら、ぜひ GitHub で ⭐ **Star** を押して応援してください！
+
+## 他ツールとの比較
+
+| 機能 | **SnapPin** | Snipaste | PixPin | Flameshot |
+|---|:---:|:---:|:---:|:---:|
+| 無料・オープンソース (GPL-3.0) | ✅ 完全無料・OSS | ❌ クローズド（有料Pro） | ❌ クローズド（有料） | ✅ OSS |
+| Windows / macOS / Linux | ✅ 3 OS ネイティブ | ⚠️ Linux は Pro のみ | ❌ Linux 非対応 | ✅ 3 OS |
+| ネイティブ軽量 (C++ / Qt 6) | ✅ | ✅ | ✅ | ✅ |
+| ウィンドウ／要素検出 ＋ ピン留め | ✅ | ✅ | ✅ | ⚠️ 簡易ピン留め |
+| 録画式スクロールキャプチャ | ✅ | ❌ | ✅ | ❌ |
+| 画面録画（ハードウェア MP4 / GIF） | ✅ | ❌ | ✅ | ❌ |
+| 内蔵オフライン OCR (PP-OCRv5) ＆ 翻訳 | ✅ | ❌ | ✅（一部有料） | ❌ |
+| スポットライト / ガウスぼかし / 美化 | ✅ | ⚠️ 基本注釈 | ✅ | ⚠️ 基本注釈 |
 
 ## スクリーンショット
 

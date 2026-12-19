@@ -1,10 +1,28 @@
 # SnapPin
 
+[![Release](https://img.shields.io/github/v/release/wangchaozhi/SnapPin?color=007aff&label=Release)](https://github.com/wangchaozhi/SnapPin/releases)
+[![CI](https://github.com/wangchaozhi/SnapPin/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/SnapPin/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnapPin/releases)
 
 简体中文 | [English](README.en.md) | [日本語](README.ja.md)
 
-用 Qt 6 复刻 [Snipaste](https://www.snipaste.com/) 的截图 + 贴图 + 录屏工具（Windows / macOS / Linux）。
+**完全免费开源、原生 C++ / Qt 6 打造的跨平台 [Snipaste](https://www.snipaste.com/) & PixPin 替代工具** —— 集截图、标注美化、贴图、录制式长截图、MP4/GIF 录屏、内置离线 OCR 与原地翻译于一体（Windows / macOS / Linux，无 Electron 臃肿依赖）。
+
+> 如果觉得 SnapPin 好用，欢迎点个 ⭐ **Star** 支持开源开发！
+
+## 对比同类工具
+
+| 特性 | **SnapPin** | Snipaste | PixPin | Flameshot |
+|---|:---:|:---:|:---:|:---:|
+| 开源免费（GPL-3.0） | ✅ 完全免费开源 | ❌ 闭源（Pro 收费） | ❌ 闭源（会员收费） | ✅ 开源 |
+| 跨平台（Win / macOS / Linux） | ✅ 原生三端 | ⚠️ Linux 仅 Pro | ❌ 暂无 Linux | ✅ 三端 |
+| 原生轻量化（C++ / Qt 6） | ✅ | ✅ | ✅ | ✅ |
+| 窗口/像素级元素识别 + 贴图 | ✅ | ✅ | ✅ | ⚠️ 贴图能力较弱 |
+| 录制式长截图（无需辅助功能权限） | ✅ | ❌ | ✅ | ❌ |
+| 屏幕录制（MP4 硬件编码 / GIF） | ✅ | ❌ | ✅ | ❌ |
+| 内置离线 OCR（PP-OCRv5）+ 翻译 | ✅ | ❌ | ✅（部分收费） | ❌ |
+| 聚光灯 / 高斯模糊 / 一键美化 | ✅ | ⚠️ 基础标注 | ✅ | ⚠️ 基础标注 |
 
 ## 项目截图
 
