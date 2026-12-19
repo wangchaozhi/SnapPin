@@ -5,7 +5,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnapPin/releases)
 
-[简体中文](README.md) | [English](README.en.md) | 日本語
+[English](README.md) | [简体中文](README.zh-CN.md) | **日本語**
 
 **完全無料・オープンソースのネイティブ C++ / Qt 6 製 [Snipaste](https://www.snipaste.com/) & PixPin 代替ツール** —— スクリーンショット、注釈・美化、ピン留め、録画式スクロールキャプチャ、MP4/GIF 画面録画、内蔵オフライン OCR ＆ 翻訳を 1 つに統合（Windows / macOS / Linux 対応、Electron 不使用）。
 
