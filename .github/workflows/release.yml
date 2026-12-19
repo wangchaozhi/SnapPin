@@ -211,9 +211,71 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
+
+      - name: Generate release notes
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          # 找出上一个 v* 版本 tag
+          tags = git("tag", "--list", "v*", "--sort=-v:refname").splitlines()
+          prev = ""
+          if tag in tags:
+              idx = tags.index(tag)
+              if idx + 1 < len(tags):
+                  prev = tags[idx + 1]
+
+          # 若 annotated tag 本身带有多行说明（第 2 行起），优先作为顶部高亮摘要展示
+          tag_msg = git("for-each-ref", f"refs/tags/{tag}", "--format=%(contents)")
+          tag_lines = [l.rstrip() for l in tag_msg.splitlines()]
+          custom_notes = "\n".join(tag_lines[1:]).strip() if len(tag_lines) > 1 else ""
+
+          rev_range = f"{prev}..{tag}" if prev else tag
+          raw_commits = git("log", rev_range, "--no-merges", "--pretty=format:%s (%h)").splitlines()
+
+          feats, fixes, perfs, others = [], [], [], []
+          for line in raw_commits:
+              if not line or re.match(r"^chore:\s*release\s+v", line, re.I):
+                  continue
+              if re.match(r"^feat(\(.+?\))?:", line, re.I):
+                  feats.append(line)
+              elif re.match(r"^fix(\(.+?\))?:", line, re.I):
+                  fixes.append(line)
+              elif re.match(r"^(perf|refactor)(\(.+?\))?:", line, re.I):
+                  perfs.append(line)
+              else:
+                  others.append(line)
+
+          parts = []
+          if custom_notes:
+              parts.append(custom_notes)
+          if feats:
+              parts.append("### ✨ Features\n" + "\n".join(f"- {c}" for c in feats))
+          if fixes:
+              parts.append("### 🐛 Bug Fixes\n" + "\n".join(f"- {c}" for c in fixes))
+          if perfs:
+              parts.append("### ⚡ Performance & Refactor\n" + "\n".join(f"- {c}" for c in perfs))
+          if others:
+              parts.append("### 📝 Other Changes\n" + "\n".join(f"- {c}" for c in others))
+          if prev:
+              parts.append(f"**Full Changelog**: https://github.com/{repo}/compare/{prev}...{tag}")
+
+          with open("release_notes.md", "w", encoding="utf-8") as f:
+              f.write("\n\n".join(parts) + "\n")
+          PY
 
       - uses: softprops/action-gh-release@v2
         with:
@@ -221,4 +283,4 @@ jobs:
             SnapPin-*.zip
             SnapPin-*.dmg
             SnapPin-*.AppImage
-          generate_release_notes: true
+          body_path: release_notes.md
