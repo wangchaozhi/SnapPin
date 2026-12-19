@@ -42,7 +42,7 @@ Images from the [Zhihu project showcase](https://zhuanlan.zhihu.com/p/2095581384
 | Shortcut | Action |
 |---|---|
 | `F1` | Capture screenshot |
-| `Shift+F1` | Record screen |
+| `Alt+F1` | Record screen |
 | `F3` | Pin from clipboard |
 | `Shift+F3` | Hide / show all pins |
 | `Ctrl+F3` | Toggle click-through for the pin under cursor (or clear all click-through pins if cursor is not over a pin) |
