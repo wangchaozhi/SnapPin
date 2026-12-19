@@ -111,3 +111,8 @@ QPixmap PortalScreenCapturer::grab(QScreen* screen)
     pm.setDevicePixelRatio(dpr);
     return pm;
 }
+
+void PortalScreenCapturer::paintCursor(QPixmap& shot, QScreen* screen)
+{
+    paintLinuxCursor(shot, screen);
+}

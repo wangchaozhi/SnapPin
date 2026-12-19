@@ -17,6 +17,7 @@
 // 坐标约定：X11 的原生坐标是物理像素；屏幕原生矩形 = 逻辑左上角 + 逻辑尺寸 × 缩放比例（Qt 的高 DPI 映射方式）
 
 QRect nativeScreenRect(QScreen* screen);
+void paintLinuxCursor(QPixmap& shot, QScreen* screen);
 
 // X11：枚举 _NET_CLIENT_LIST_STACKING，需要遵循 EWMH 的窗口管理器（GNOME、KDE、Xfce 等都支持）
 class X11WindowFinder : public IWindowFinder {
@@ -36,6 +37,7 @@ public:
     ~X11HotkeyManager() override;
 
     bool registerHotkey(const QString& actionId, const QKeySequence& seq) override;
+    void unregisterHotkey(const QString& actionId) override;
     void unregisterAll() override;
     bool nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result) override;
 
@@ -43,6 +45,7 @@ private:
     struct Grab {
         xcb_keycode_t keycode;
         uint16_t mods;
+        QString actionId;
     };
     xcb_connection_t* m_conn;
     xcb_window_t m_root;
@@ -66,6 +69,7 @@ class PortalScreenCapturer : public QObject, public IScreenCapturer {
     Q_OBJECT
 public:
     QPixmap grab(QScreen* screen) override;
+    void paintCursor(QPixmap& shot, QScreen* screen) override;
 
 signals:
     void responded();
