@@ -98,6 +98,44 @@ void testGifEncoder(const QString& dir)
     check(stdSz < highSz, "gif standard smaller than high");
     check(compactSz < stdSz, "gif compact smaller than standard");
     check(QImageReader(compactPath).canRead(), "gif compact readable");
+
+    // 回归测试：大面积纯白背景(>80%) + 彩色控件 + 多级灰阶文字/边框，验证中/浅灰不会被纯白吞并导致画面过曝发白
+    QImage lightUi(480, 320, QImage::Format_RGB32);
+    lightUi.fill(Qt::white);
+    {
+        QPainter p(&lightUi);
+        p.fillRect(0, 0, 480, 24, QColor(15, 28, 46));
+        for (int i = 0; i < 60; ++i) {
+            p.fillRect(i * 6, 30, 5, 10, QColor::fromHsv((i * 6) % 360, 200, 210));
+        }
+        // 在纯白底上绘制从深灰到浅灰的 16 级灰阶色块（模拟网页灰字、副标题、边框与分割线）
+        for (int i = 0; i < 16; ++i) {
+            const int g = 40 + i * 12; // 40, 52, ..., 220
+            p.fillRect(20 + i * 26, 80, 20, 20, QColor(g, g, g));
+        }
+    }
+    const QString lightPath = QDir(dir).filePath(QStringLiteral("test_light_ui.gif"));
+    GifEncoder lightEnc;
+    check(lightEnc.open(lightPath, 480, 320, 63, 4, 20), "gif light-ui open (63 colors)");
+    check(lightEnc.addFrame(lightUi, 66), "gif light-ui frame");
+    check(lightEnc.close(), "gif light-ui close");
+
+    const QImage decodedLight = QImageReader(lightPath).read();
+    check(!decodedLight.isNull(), "gif light-ui readable");
+    int maxGrayErr = 0;
+    for (int i = 0; i < 16; ++i) {
+        const int expected = 40 + i * 12;
+        const QColor actual = decodedLight.pixelColor(20 + i * 26 + 10, 90);
+        const int err = std::max({std::abs(actual.red() - expected), std::abs(actual.green() - expected),
+                                  std::abs(actual.blue() - expected)});
+        maxGrayErr = std::max(maxGrayErr, err);
+    }
+    const QColor whiteBg = decodedLight.pixelColor(460, 300);
+    std::printf("   light-ui 63-color max grayscale error: %d, white bg=(%d,%d,%d)\n", maxGrayErr, whiteBg.red(),
+                whiteBg.green(), whiteBg.blue());
+    check(maxGrayErr <= 20, "gif light-ui grayscales preserved without overexposure");
+    check(whiteBg.red() >= 252 && whiteBg.green() >= 252 && whiteBg.blue() >= 252,
+          "gif light-ui white background stays pure white");
 }
 
 void testMp4Encoder(const QString& dir)

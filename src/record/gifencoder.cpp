@@ -40,47 +40,58 @@ struct HistAccum {
 struct ColorBox {
     int begin = 0;
     int end = 0;
-    uint8_t rMin = 255, rMax = 0;
-    uint8_t gMin = 255, gMax = 0;
-    uint8_t bMin = 255, bMax = 0;
     uint64_t totalCount = 0;
+    double sumR = 0.0;
+    double sumG = 0.0;
+    double sumB = 0.0;
+    double sseR = 0.0;
+    double sseG = 0.0;
+    double sseB = 0.0;
+    double totalSse = 0.0;
 
     void fit(const std::vector<HistBin>& bins)
     {
-        rMin = gMin = bMin = 255;
-        rMax = gMax = bMax = 0;
         totalCount = 0;
+        sumR = sumG = sumB = 0.0;
+        double sumR2 = 0.0, sumG2 = 0.0, sumB2 = 0.0;
         for (int i = begin; i < end; ++i) {
             const auto& c = bins[size_t(i)];
-            rMin = std::min(rMin, c.r);
-            rMax = std::max(rMax, c.r);
-            gMin = std::min(gMin, c.g);
-            gMax = std::max(gMax, c.g);
-            bMin = std::min(bMin, c.b);
-            bMax = std::max(bMax, c.b);
+            const double w = double(c.count);
+            const double r = double(c.r);
+            const double g = double(c.g);
+            const double b = double(c.b);
             totalCount += c.count;
+            sumR += w * r;
+            sumG += w * g;
+            sumB += w * b;
+            sumR2 += w * r * r;
+            sumG2 += w * g * g;
+            sumB2 += w * b * b;
+        }
+        if (totalCount > 0) {
+            const double invW = 1.0 / double(totalCount);
+            sseR = std::max(0.0, sumR2 - sumR * sumR * invW);
+            sseG = std::max(0.0, sumG2 - sumG * sumG * invW);
+            sseB = std::max(0.0, sumB2 - sumB * sumB * invW);
+            totalSse = sseR + sseG + sseB;
+        } else {
+            sseR = sseG = sseB = totalSse = 0.0;
         }
     }
 
-    int longestAxis() const
+    int splitAxis() const
     {
-        const int dr = int(rMax) - int(rMin);
-        const int dg = int(gMax) - int(gMin);
-        const int db = int(bMax) - int(bMin);
-        if (dg >= dr && dg >= db)
+        if (sseG >= sseR && sseG >= sseB)
             return 1;
-        if (dr >= db)
+        if (sseR >= sseB)
             return 0;
         return 2;
-    }
-
-    int maxSpan() const
-    {
-        return std::max({int(rMax) - int(rMin), int(gMax) - int(gMin), int(bMax) - int(bMin)});
     }
 };
 
 // 构建自适应调色板（索引 palEntries-1 预留透明）和 15-bit RGB -> 调色板索引 LUT（未出现色标记为 0xFF）
+// 使用最小方差切分（Minimum Variance Quantization）：优先拆分加权平方误差最大的色盒，并按最优类间方差点切分，
+// 避免白底/黑底等大面积单色背景垄断切分导致灰阶文字与浅色边框被合并泛白（过曝）。
 int buildPalette(const std::vector<HistAccum>& hist, int maxColors, std::array<uint8_t, 256 * 3>& palette,
                  std::vector<uint8_t>& lut)
 {
@@ -115,17 +126,13 @@ int buildPalette(const std::vector<HistAccum>& hist, int maxColors, std::array<u
 
     while (int(boxes.size()) < maxColors) {
         int bestIdx = -1;
-        uint64_t bestScore = 0;
+        double bestSse = 0.0;
         for (int i = 0; i < int(boxes.size()); ++i) {
             const auto& bx = boxes[size_t(i)];
             if (bx.end - bx.begin < 2)
                 continue;
-            const int span = bx.maxSpan();
-            if (span <= 0)
-                continue;
-            const uint64_t score = uint64_t(span) * bx.totalCount;
-            if (score > bestScore) {
-                bestScore = score;
+            if (bx.totalSse > bestSse) {
+                bestSse = bx.totalSse;
                 bestIdx = i;
             }
         }
@@ -133,26 +140,49 @@ int buildPalette(const std::vector<HistAccum>& hist, int maxColors, std::array<u
             break;
 
         ColorBox bx = boxes[size_t(bestIdx)];
-        const int axis = bx.longestAxis();
-        std::sort(bins.begin() + bx.begin, bins.begin() + bx.end, [axis](const HistBin& a, const HistBin& b) {
+        const int axis = bx.splitAxis();
+        auto channelOf = [axis](const HistBin& b) -> uint8_t {
             if (axis == 0)
-                return a.r < b.r;
+                return b.r;
             if (axis == 1)
-                return a.g < b.g;
-            return a.b < b.b;
+                return b.g;
+            return b.b;
+        };
+        std::sort(bins.begin() + bx.begin, bins.begin() + bx.end, [&](const HistBin& a, const HistBin& b) {
+            return channelOf(a) < channelOf(b);
         });
 
-        // 按像素权重中位数切分
-        const uint64_t half = bx.totalCount / 2;
-        uint64_t acc = 0;
-        int mid = bx.begin + 1;
+        // 在排序后的 bin 序列中寻找最小化左右子盒总 SSE 的最优切分点（等价于最大化类间方差）
+        double lw = 0.0, lsr = 0.0, lsg = 0.0, lsb = 0.0;
+        const double totalW = double(bx.totalCount);
+        double bestGain = -1.0;
+        int mid = -1;
         for (int i = bx.begin; i < bx.end - 1; ++i) {
-            acc += bins[size_t(i)].count;
-            if (acc >= half) {
+            const auto& c = bins[size_t(i)];
+            const double w = double(c.count);
+            lw += w;
+            lsr += w * double(c.r);
+            lsg += w * double(c.g);
+            lsb += w * double(c.b);
+
+            // 仅在通道值变化处切分，避免把相同通道值撕裂到两侧
+            if (channelOf(c) == channelOf(bins[size_t(i + 1)]))
+                continue;
+
+            const double rw = totalW - lw;
+            if (lw <= 0.0 || rw <= 0.0)
+                continue;
+            const double rsr = bx.sumR - lsr;
+            const double rsg = bx.sumG - lsg;
+            const double rsb = bx.sumB - lsb;
+            const double gain = (lsr * lsr + lsg * lsg + lsb * lsb) / lw + (rsr * rsr + rsg * rsg + rsb * rsb) / rw;
+            if (gain > bestGain) {
+                bestGain = gain;
                 mid = i + 1;
-                break;
             }
         }
+        if (mid < 0)
+            mid = bx.begin + (bx.end - bx.begin) / 2;
 
         ColorBox left;
         left.begin = bx.begin;
@@ -168,24 +198,39 @@ int buildPalette(const std::vector<HistAccum>& hist, int maxColors, std::array<u
         boxes.push_back(right);
     }
 
-    for (int i = 0; i < int(boxes.size()); ++i) {
+    const int colorCount = int(boxes.size());
+    for (int i = 0; i < colorCount; ++i) {
         const auto& bx = boxes[size_t(i)];
-        uint64_t sr = 0, sg = 0, sb = 0, cnt = 0;
-        for (int k = bx.begin; k < bx.end; ++k) {
-            const auto& c = bins[size_t(k)];
-            sr += uint64_t(c.r) * c.count;
-            sg += uint64_t(c.g) * c.count;
-            sb += uint64_t(c.b) * c.count;
-            cnt += c.count;
-            lut[c.idx] = uint8_t(i);
-        }
-        if (cnt > 0) {
-            palette[size_t(i) * 3 + 0] = uint8_t(sr / cnt);
-            palette[size_t(i) * 3 + 1] = uint8_t(sg / cnt);
-            palette[size_t(i) * 3 + 2] = uint8_t(sb / cnt);
+        if (bx.totalCount > 0) {
+            const double invW = 1.0 / double(bx.totalCount);
+            palette[size_t(i) * 3 + 0] = uint8_t(std::clamp(int(std::lround(bx.sumR * invW)), 0, 255));
+            palette[size_t(i) * 3 + 1] = uint8_t(std::clamp(int(std::lround(bx.sumG * invW)), 0, 255));
+            palette[size_t(i) * 3 + 2] = uint8_t(std::clamp(int(std::lround(bx.sumB * invW)), 0, 255));
         }
     }
-    return int(boxes.size());
+
+    // 为所有出现过的直方图桶分配全局最近调色板色，消除轴对齐切分边界处的偏色/发白
+    for (const auto& c : bins) {
+        int bestIdx = 0;
+        int bestDist = INT_MAX;
+        const int r = int(c.r);
+        const int g = int(c.g);
+        const int b = int(c.b);
+        for (int i = 0; i < colorCount; ++i) {
+            const int dr = r - int(palette[size_t(i) * 3 + 0]);
+            const int dg = g - int(palette[size_t(i) * 3 + 1]);
+            const int db = b - int(palette[size_t(i) * 3 + 2]);
+            const int d = dr * dr + dg * dg + db * db;
+            if (d < bestDist) {
+                bestDist = d;
+                bestIdx = i;
+                if (d == 0)
+                    break;
+            }
+        }
+        lut[c.idx] = uint8_t(bestIdx);
+    }
+    return colorCount;
 }
 
 // O(1) 查表，未命中时在调色板有效色项中找最近色并缓存，避免新颜色误落到索引 0 导致泛白/偏色
