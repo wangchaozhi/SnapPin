@@ -126,7 +126,7 @@ void SettingsDialog::rebuildUi()
     }
     m_hotkeyEdits.clear();
 
-    setWindowTitle(tr("设置 - SnipMacaron"));
+    setWindowTitle(tr("设置 - PinCut"));
     if (m_okBtn)
         m_okBtn->setText(tr("确定"));
     if (m_cancelBtn)
@@ -246,7 +246,7 @@ QWidget* SettingsDialog::createGeneralPage(const QString& historyDir)
 
     m_quickDir = new QLineEdit(m_settings.quickSaveDir, save);
     m_quickDir->setPlaceholderText(QDir::toNativeSeparators(
-        QDir(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)).filePath(QStringLiteral("SnipMacaron"))));
+        QDir(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)).filePath(QStringLiteral("PinCut"))));
     auto* browse = new QPushButton(tr("浏览…"), save);
     connect(browse, &QPushButton::clicked, this, [this] {
         const QString dir = QFileDialog::getExistingDirectory(this, tr("快速保存目录"), m_quickDir->text());

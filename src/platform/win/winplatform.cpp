@@ -11,7 +11,7 @@
 
 namespace {
 const QString kRunKey = QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-const QString kRunValue = QStringLiteral("SnipMacaron");
+const QString kRunValue = QStringLiteral("PinCut");
 
 QString launchCommand()
 {

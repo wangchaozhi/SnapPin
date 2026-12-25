@@ -64,7 +64,7 @@ AppContext::AppContext(QObject* parent)
         const QString how = keys.isEmpty()
                                 ? tr("从托盘菜单“切换贴图的鼠标穿透”恢复")
                                 : tr("把光标移到贴图上按 %1 恢复").arg(QKeySequence(keys).toString(QKeySequence::NativeText));
-        m_tray->showMessage(tr("SnipMacaron"), tr("贴图已开启鼠标穿透，%1").arg(how), QSystemTrayIcon::Information, 3000);
+        m_tray->showMessage(tr("PinCut"), tr("贴图已开启鼠标穿透，%1").arg(how), QSystemTrayIcon::Information, 3000);
     });
     connect(m_updater, &Updater::notify, this, [this](const QString& title, const QString& text) {
         if (m_tray)
@@ -102,21 +102,21 @@ void AppContext::setupActions()
     m_actions.add(QStringLiteral("translate_capture"), tr("截图翻译"), [this] { startCapture(FinishAction::Translate); });
     m_actions.add(QStringLiteral("pin_clipboard"), tr("贴图"), [this] {
         if (!m_pins->pinClipboard() && m_tray)
-            m_tray->showMessage(tr("SnipMacaron"), tr("剪贴板中没有图片或文字"), QSystemTrayIcon::Information, 2000);
+            m_tray->showMessage(tr("PinCut"), tr("剪贴板中没有图片或文字"), QSystemTrayIcon::Information, 2000);
     });
     m_actions.add(QStringLiteral("toggle_pins"), tr("隐藏 / 显示全部"), [this] { m_pins->toggleVisible(); });
     m_actions.add(QStringLiteral("close_pins"), tr("关闭全部"), [this] { m_pins->closeAll(); });
     m_actions.add(QStringLiteral("restore_pin"), tr("恢复关闭的贴图"), [this] {
         if (!m_pins->restoreClosed())
-            m_tray->showMessage(tr("SnipMacaron"), tr("没有可恢复的贴图"), QSystemTrayIcon::Information, 2000);
+            m_tray->showMessage(tr("PinCut"), tr("没有可恢复的贴图"), QSystemTrayIcon::Information, 2000);
     });
     m_actions.add(QStringLiteral("toggle_click_through"), tr("切换鼠标穿透"), [this] {
         switch (m_pins->toggleClickThroughAt(QCursor::pos())) {
         case PinManager::ClickThroughToggle::ClearedAll:
-            m_tray->showMessage(tr("SnipMacaron"), tr("已取消所有贴图的鼠标穿透"), QSystemTrayIcon::Information, 2000);
+            m_tray->showMessage(tr("PinCut"), tr("已取消所有贴图的鼠标穿透"), QSystemTrayIcon::Information, 2000);
             break;
         case PinManager::ClickThroughToggle::Nothing:
-            m_tray->showMessage(tr("SnipMacaron"), tr("把光标移到贴图上再按，可以切换它的鼠标穿透"),
+            m_tray->showMessage(tr("PinCut"), tr("把光标移到贴图上再按，可以切换它的鼠标穿透"),
                                 QSystemTrayIcon::Information, 2000);
             break;
         default:
@@ -225,8 +225,8 @@ void AppContext::rebuildTrayMenu()
 
     const QString captureKeys = m_settings.hotkeys.value(QStringLiteral("capture"));
     m_tray->setToolTip(captureKeys.isEmpty()
-                           ? QStringLiteral("SnipMacaron " APP_VERSION)
-                           : tr("SnipMacaron %1\n单击或按 %2 截图，中键贴剪贴板").arg(QStringLiteral(APP_VERSION), captureKeys));
+                           ? QStringLiteral("PinCut " APP_VERSION)
+                           : tr("PinCut %1\n单击或按 %2 截图，中键贴剪贴板").arg(QStringLiteral(APP_VERSION), captureKeys));
 }
 
 void AppContext::applySettings()

@@ -114,7 +114,7 @@ QString expandFileNamePattern(const QString& pattern)
         out += now.toString(pattern.mid(open + 1, close - open - 1));
         i = close + 1;
     }
-    return out.isEmpty() ? QStringLiteral("SnipMacaron_") + now.toString(QStringLiteral("yyyyMMdd_HHmmss")) : out;
+    return out.isEmpty() ? QStringLiteral("PinCut_") + now.toString(QStringLiteral("yyyyMMdd_HHmmss")) : out;
 }
 
 // 录制选区外框：准备态支持拖拽边框/四角微调选区（内部区域始终透传），录制中完全鼠标穿透
@@ -936,7 +936,7 @@ QString RecordCaptureSession::makeOutputPath() const
     QString dir = m_settings.quickSaveDir;
     if (dir.isEmpty()) {
         const QString base = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
-        dir = QDir(base.isEmpty() ? QDir::homePath() : base).filePath(QStringLiteral("SnipMacaron"));
+        dir = QDir(base.isEmpty() ? QDir::homePath() : base).filePath(QStringLiteral("PinCut"));
     }
     QDir().mkpath(dir);
 

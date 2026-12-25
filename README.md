@@ -1,29 +1,29 @@
 <div align="center">
 
-<img src="resources/icons/png/snappin-256.png" width="96" height="96" alt="SnipMacaron Logo" />
+<img src="resources/icons/png/snappin-256.png" width="96" height="96" alt="PinCut Logo" />
 
-# SnipMacaron
+# PinCut
 
 **Free, Open-Source, Native C++ Cross-Platform Alternative to Snipaste & PixPin**  
 Screenshot · Pin to Screen · Scrolling Capture · MP4/GIF Recorder · Offline PP-OCRv5 & Translation
 
-[![Release](https://img.shields.io/github/v/release/wangchaozhi/SnipMacaron?color=007aff&label=Release)](https://github.com/wangchaozhi/SnipMacaron/releases)
-[![CI](https://github.com/wangchaozhi/SnipMacaron/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/SnipMacaron/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wangchaozhi/PinCut?color=007aff&label=Release)](https://github.com/wangchaozhi/PinCut/releases)
+[![CI](https://github.com/wangchaozhi/PinCut/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/PinCut/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnipMacaron/releases)
-[![Stars](https://img.shields.io/github/stars/wangchaozhi/SnipMacaron?style=flat&color=f59e0b)](https://github.com/wangchaozhi/SnipMacaron/stargazers)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/PinCut/releases)
+[![Stars](https://img.shields.io/github/stars/wangchaozhi/PinCut?style=flat&color=f59e0b)](https://github.com/wangchaozhi/PinCut/stargazers)
 
 **English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-[Download Latest](https://github.com/wangchaozhi/SnipMacaron/releases/latest) · [Features](#features) · [Shortcuts](#default-shortcuts) · [Installation](#installation)
+[Download Latest](https://github.com/wangchaozhi/PinCut/releases/latest) · [Features](#features) · [Shortcuts](#default-shortcuts) · [Installation](#installation)
 
 </div>
 
-> Built with native C++ (zero Electron bloat) and a signature pastel macaron toolbar. If SnipMacaron saves you time, a ⭐ **Star** helps more people discover it!
+> Built with native C++ (zero Electron bloat) and a clean pastel annotation toolbar. If PinCut saves you time, a ⭐ **Star** helps more people discover it!
 
-## Why SnipMacaron?
+## Why PinCut?
 
-| Feature | **SnipMacaron** | Snipaste | PixPin | Flameshot |
+| Feature | **PinCut** | Snipaste | PixPin | Flameshot |
 |---|:---:|:---:|:---:|:---:|
 | Free & Open Source (GPL-3.0) | ✅ 100% Free & OSS | ❌ Proprietary (Pro) | ❌ Proprietary (Paid) | ✅ Open Source |
 | Windows / macOS / Linux | ✅ All 3 Platforms | ⚠️ Linux Pro only | ❌ No Linux | ✅ All 3 Platforms |
@@ -36,7 +36,7 @@ Screenshot · Pin to Screen · Scrolling Capture · MP4/GIF Recorder · Offline 
 
 ## Screenshots
 
-| Capture & Smart Selection | Macaron Annotation Toolbar |
+| Capture & Smart Selection | Annotation Toolbar |
 | :---: | :---: |
 | ![Capture & Selection](docs/images/zhihu/2095581384370828615-01.jpg) | ![Annotation Tools](docs/images/zhihu/2095581384370828615-02.jpg) |
 | **Offline PP-OCRv5** | **Pinned Windows & Context Menu** |
@@ -45,7 +45,7 @@ Screenshot · Pin to Screen · Scrolling Capture · MP4/GIF Recorder · Offline 
 ## Features
 
 - **Smart Screenshot**: Automatic top-level window detection; hold `Cmd`/`Ctrl` for fine-grained pixel-based UI element detection (works even inside remote desktops and VMs). Edge snapping while dragging (`Alt` to disable), magnifier & color picker, multi-monitor / mixed-DPI / cross-screen selection, and accurate Windows HDR / ACM tone mapping.
-- **Annotations & Beautify**: Rectangle, ellipse, line, arrow, pen, highlighter, mosaic (toggle Fill for Gaussian Blur), Spotlight, eraser, text, and numbered steps; pastel macaron palette, scroll-wheel stroke width, select/move/restyle, full undo/redo, and one-click **Beautify (`Ctrl+B`)** with rounded corners, shadow, and gradient backdrop.
+- **Annotations & Beautify**: Rectangle, ellipse, line, arrow, pen, highlighter, mosaic (toggle Fill for Gaussian Blur), Spotlight, eraser, text, and numbered steps; clean pastel palette, scroll-wheel stroke width, select/move/restyle, full undo/redo, and one-click **Beautify (`Ctrl+B`)** with rounded corners, shadow, and gradient backdrop.
 - **Recording-Style Scrolling Capture**: Continuous 30 FPS capture stream (`SCStream` on macOS, `X11RegionStream` on Linux) with zero-drift bridge stitching — scroll naturally with trackpad inertia, wheel, scrollbar, or keyboard with **no Accessibility permission required**; auto-detects sticky headers/footers and static sidebars; press `Esc` anytime to cancel.
 - **Screen Recording (MP4 / GIF)**: Floating control bar to switch between hardware-accelerated H.264 MP4 (with BT.709 color accuracy & automatic software fallback on Windows) and zero-dependency native GIF89a, 30/60 FPS, compression presets (High / Standard / Compact), cursor & click-ripple highlight, 3s countdown, resizable ready frame, and pause/resume.
 - **Pin to Screen**: Float screenshots or clipboard images/text always on top; zoom, opacity, rotate/flip, thumbnail mode, click-through, re-edit annotations, and restore closed pins from the tray.
@@ -62,7 +62,7 @@ Screenshot · Pin to Screen · Scrolling Capture · MP4/GIF Recorder · Offline 
 | `Shift+F3` | Hide / show all pins |
 | `Ctrl+F3` | Toggle click-through for the pin under cursor (or clear all click-through pins if cursor is not over a pin) |
 
-- **During capture**: Double-click / `Enter` / `Ctrl+C` to copy, `Ctrl+S` to save, `Ctrl+Shift+S` to quick-save to `Pictures/SnipMacaron` (no dialog), `Ctrl+T` to pin, `Ctrl+L` for scrolling capture, `Ctrl+G` for screen recording, `Ctrl+R` for OCR, `Ctrl+E` for translation, `Esc` to cancel; `Ctrl+A` for full screen, `,` / `.` to cycle previous capture regions; before selecting, press `Shift` to toggle color format (RGB / HEX) and `C` to copy color.
+- **During capture**: Double-click / `Enter` / `Ctrl+C` to copy, `Ctrl+S` to save, `Ctrl+Shift+S` to quick-save to `Pictures/PinCut` (no dialog), `Ctrl+T` to pin, `Ctrl+L` for scrolling capture, `Ctrl+G` for screen recording, `Ctrl+R` for OCR, `Ctrl+E` for translation, `Esc` to cancel; `Ctrl+A` for full screen, `,` / `.` to cycle previous capture regions; before selecting, press `Shift` to toggle color format (RGB / HEX) and `C` to copy color.
 - **While annotating**: Scroll wheel adjusts stroke width (or selected shape's width), hold `Shift` for squares/circles and 45° snapping on lines/arrows, `Delete` removes selected shape.
 - On macOS, `Ctrl` above corresponds to `Command`; `F` keys may require holding `fn` depending on keyboard settings.
 - **Text tool**: `Enter` inserts a new line, `Ctrl+Enter` or clicking outside finishes editing, `Esc` cancels.
@@ -72,10 +72,10 @@ Screenshot · Pin to Screen · Scrolling Capture · MP4/GIF Recorder · Offline 
 ## Installation
 
 ### Windows
-Download `SnipMacaron-x.y.z-windows-x64.zip` from [Releases](https://github.com/wangchaozhi/SnipMacaron/releases), extract it, and run `SnipMacaron.exe`. Built-in auto-update downloads, replaces, and restarts the app automatically across all three platforms.
+Download `PinCut-x.y.z-windows-x64.zip` from [Releases](https://github.com/wangchaozhi/PinCut/releases), extract it, and run `PinCut.exe`. Built-in auto-update downloads, replaces, and restarts the app automatically across all three platforms.
 
 ### macOS
-Download `SnipMacaron-x.y.z-macos-arm64.dmg` (macOS 14+, Apple Silicon) from [Releases](https://github.com/wangchaozhi/SnipMacaron/releases) and drag `SnipMacaron.app` into **Applications**.
+Download `PinCut-x.y.z-macos-arm64.dmg` (macOS 14+, Apple Silicon) from [Releases](https://github.com/wangchaozhi/PinCut/releases) and drag `PinCut.app` into **Applications**.
 Because newer ONNX Runtime releases no longer provide Intel macOS binaries, Intel builds are discontinued starting from `0.2.41` (`0.2.40` and earlier universal builds will not auto-update to arm64 and require a one-time manual download).
 
 The app is signed with a consistent self-signed certificate (`SnapPin Release`), so on first launch you may need to allow it under **System Settings > Privacy & Security**; granted permissions persist across future upgrades. Two permissions are used:
@@ -83,7 +83,7 @@ The app is signed with a consistent self-signed certificate (`SnapPin Release`),
 - **Accessibility**: Optional; used for scroll-wheel throttling during scrolling capture.
 
 ### Linux
-Download `SnipMacaron-x.y.z-linux-x86_64.AppImage`, run `chmod +x`, and launch it. Auto-update replaces the AppImage in place. Support varies between X11 and Wayland:
+Download `PinCut-x.y.z-linux-x86_64.AppImage`, run `chmod +x`, and launch it. Auto-update replaces the AppImage in place. Support varies between X11 and Wayland:
 
 | Feature | X11 | Wayland |
 |---|---|---|
@@ -95,7 +95,7 @@ Download `SnipMacaron-x.y.z-linux-x86_64.AppImage`, run `chmod +x`, and launch i
 | Free pin positioning | ✅ | ⚠️ Initial position decided by compositor; draggable afterward |
 | Offline OCR | ✅ | ✅ |
 
-On Wayland, bind custom keyboard shortcuts in your desktop settings to `/path/to/SnipMacaron.AppImage <action>`, where `<action>` can be `capture`, `record_capture`, `ocr_capture`, `translate_capture`, `pin_clipboard`, `toggle_pins`, or `history`.
+On Wayland, bind custom keyboard shortcuts in your desktop settings to `/path/to/PinCut.AppImage <action>`, where `<action>` can be `capture`, `record_capture`, `ocr_capture`, `translate_capture`, `pin_clipboard`, `toggle_pins`, or `history`.
 
 ## Building from Source
 
@@ -113,7 +113,7 @@ ctest --test-dir build -C Release
 brew install qt cmake ninja
 cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$(brew --prefix qt)
 cmake --build build
-open build/SnipMacaron.app
+open build/PinCut.app
 ```
 
 To keep macOS Screen Recording and Accessibility permissions valid across local rebuilds, sign with a fixed local identity:

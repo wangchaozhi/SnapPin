@@ -29,7 +29,7 @@ HistoryWindow::HistoryWindow(HistoryStore* store, QWidget* parent)
     , m_store(store)
     , m_list(new QListWidget(this))
 {
-    setWindowTitle(tr("截图历史 - SnipMacaron"));
+    setWindowTitle(tr("截图历史 - PinCut"));
     setAttribute(Qt::WA_DeleteOnClose);
     resize(760, 520);
 
