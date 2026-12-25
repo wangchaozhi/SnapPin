@@ -16,6 +16,7 @@ class HistoryStore;
 class HistoryWindow;
 class PinManager;
 class PinWindow;
+class ScreenPermissionDialog;
 class QMenu;
 class QSystemTrayIcon;
 class QTimer;
@@ -41,6 +42,8 @@ private:
     void registerHotkeys();
     void openSettings();
     void openHistory();
+    bool ensureScreenCapturePermission();
+    void showPermissionGuide();
 
     // editTarget 非空表示编辑该贴图：选择“贴图”时替换它的内容
     // copyAction：复制操作（回车、双击、Ctrl+C）改成别的动作，“截图识字”是 Ocr，“截图翻译”是 Translate
@@ -72,6 +75,7 @@ private:
     QPointer<ScrollCaptureSession> m_scrollSession;
     QPointer<RecordCaptureSession> m_recordSession;
     QPointer<HistoryWindow> m_historyWindow;
+    QPointer<ScreenPermissionDialog> m_permissionDialog;
     bool m_settingsOpen = false;
     QString m_quickSavedFolder; // 快速保存后点击托盘通知打开这个文件夹
 };

@@ -131,6 +131,11 @@ bool autostartSupported();
 bool autostartEnabled();
 bool setAutostartEnabled(bool enabled);
 
+// 屏幕录制权限（macOS 需要用户授权“屏幕录制”，其他平台始终返回 true）
+bool hasScreenCapturePermission();
+void requestScreenCapturePermission();
+void openScreenCapturePermissionSettings();
+
 #ifdef Q_OS_LINUX
 // X11 全局鼠标按键查询（点击波纹用）与 freedesktop D-Bus 文件管理器高亮定位
 bool linuxQueryGlobalMouseButtons(bool& leftDown, bool& rightDown);

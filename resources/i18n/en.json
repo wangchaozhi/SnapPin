@@ -298,5 +298,17 @@
   "已暂停录制": "Recording paused",
   "正在录制拼接 · 已拼接 %1 帧": "Recording & stitching · %1 frames",
   "正在录制选区，直接滚动页面即可拼接": "Recording region — scroll freely to stitch",
-  "滚动过快，请慢一点或往回滚": "Scrolling too fast — slow down or scroll back"
+  "滚动过快，请慢一点或往回滚": "Scrolling too fast — slow down or scroll back",
+  "权限引导 - SnapPin": "Permissions Guide - SnapPin",
+  "需要「屏幕录制」权限": "Screen Recording Permission Required",
+  "SnapPin 需要 macOS 的「屏幕录制」权限才能截取屏幕、识别窗口与录制视频。所有画面均在本地处理，不会上传任何内容。": "SnapPin needs macOS Screen Recording permission to capture the screen, detect windows, and record video. Everything stays 100% local and is never uploaded.",
+  "点击下方「打开系统设置」，进入 系统设置 → 隐私与安全性 → 屏幕录制。": "Click \"Open System Settings\" below to open System Settings → Privacy & Security → Screen Recording.",
+  "打开 SnapPin 右侧开关（若列表中没有，点左下角 + 添加应用程序中的 SnapPin）。": "Turn on the switch next to SnapPin (if not listed, click + at the bottom-left and add SnapPin from Applications).",
+  "授权后点击下方「重启 SnapPin」使系统权限立即生效。": "After granting permission, click \"Restart SnapPin\" below so it takes effect immediately.",
+  "稍后再说": "Later",
+  "重启 SnapPin": "Restart SnapPin",
+  "打开系统设置": "Open System Settings",
+  "已授权": "Granted",
+  "开始使用": "Get Started",
+  "未授权": "Not Granted"
 }

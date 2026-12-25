@@ -142,6 +142,15 @@ bool scrollCaptureSupported()
     return true;
 }
 
+bool hasScreenCapturePermission()
+{
+    return true;
+}
+
+void requestScreenCapturePermission() {}
+
+void openScreenCapturePermissionSettings() {}
+
 bool autostartSupported()
 {
     return true;

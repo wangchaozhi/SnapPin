@@ -42,6 +42,7 @@ set(CORE_SOURCES
     resources/i18n/i18n.qrc
     src/app/imageutil.h src/app/imageutil.cpp
     src/app/appsettings.h src/app/appsettings.cpp
+    src/app/permissiondialog.h src/app/permissiondialog.cpp
     src/app/settingsdialog.h src/app/settingsdialog.cpp
     src/history/historystore.h src/history/historystore.cpp
     src/history/historywindow.h src/history/historywindow.cpp

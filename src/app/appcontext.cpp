@@ -14,6 +14,7 @@
 #include "pin/pinwindow.h"
 #include "translate/overlayrender.h"
 #include "translate/translator.h"
+#include "permissiondialog.h"
 #include "settingsdialog.h"
 #include "update/updater.h"
 
@@ -92,6 +93,12 @@ void AppContext::start()
     connect(m_platform.hotkeys.get(), &IHotkeyManager::activated, this,
             [this](const QString& id) { m_actions.trigger(id); });
     applySettings();
+    if (!hasScreenCapturePermission()) {
+        QTimer::singleShot(400, this, [this] {
+            if (!hasScreenCapturePermission())
+                showPermissionGuide();
+        });
+    }
 }
 
 void AppContext::setupActions()
@@ -338,9 +345,30 @@ void AppContext::startCapture(FinishAction copyAction)
 {
     if (m_session || m_scrollSession || m_recordSession || m_settingsOpen || QApplication::activeModalWidget()) // 已在截图中，或有模态弹窗打开
         return;
+    if (!ensureScreenCapturePermission())
+        return;
     CaptureSession* session = newSession(nullptr, copyAction);
     session->setIncludeCursor(m_settings.captureCursor);
     session->start();
+}
+
+bool AppContext::ensureScreenCapturePermission()
+{
+    if (hasScreenCapturePermission())
+        return true;
+    showPermissionGuide();
+    return false;
+}
+
+void AppContext::showPermissionGuide()
+{
+    if (!m_permissionDialog) {
+        m_permissionDialog = new ScreenPermissionDialog(m_settings.iconPalette);
+        m_permissionDialog->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    m_permissionDialog->show();
+    m_permissionDialog->raise();
+    m_permissionDialog->activateWindow();
 }
 
 void AppContext::editPin(PinWindow* pin)

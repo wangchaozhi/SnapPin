@@ -298,10 +298,6 @@ bool setupGlassBackground(QWidget* window)
 
 Platform createPlatform()
 {
-    // 首次运行时请求屏幕录制权限（系统只弹一次，之后需要到“系统设置 > 隐私与安全性”里打开）
-    if (!CGPreflightScreenCaptureAccess())
-        CGRequestScreenCaptureAccess();
-
     Platform p;
     p.capturer = std::make_unique<MacScreenCapturer>();
     p.windowFinder = std::make_unique<MacWindowFinder>();
@@ -359,6 +355,22 @@ bool macAccessibilityTrusted(bool prompt)
 bool scrollCaptureSupported()
 {
     return true;
+}
+
+bool hasScreenCapturePermission()
+{
+    return CGPreflightScreenCaptureAccess();
+}
+
+void requestScreenCapturePermission()
+{
+    CGRequestScreenCaptureAccess();
+}
+
+void openScreenCapturePermissionSettings()
+{
+    NSURL* url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"];
+    [[NSWorkspace sharedWorkspace] openURL:url];
 }
 
 // 开机自启：使用 macOS 13+ 的 SMAppService 注册为系统登录项（系统设置 > 通用 > 登录项）

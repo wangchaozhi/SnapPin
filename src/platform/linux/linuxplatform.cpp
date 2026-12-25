@@ -336,6 +336,15 @@ void paintLinuxCursor(QPixmap& shot, QScreen* screen)
     drawVectorCursor(p, pos, 1.0);
 }
 
+bool hasScreenCapturePermission()
+{
+    return true;
+}
+
+void requestScreenCapturePermission() {}
+
+void openScreenCapturePermissionSettings() {}
+
 bool linuxQueryGlobalMouseButtons(bool& leftDown, bool& rightDown)
 {
     xcb_connection_t* conn = isWayland() ? nullptr : x11Connection();
