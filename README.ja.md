@@ -13,7 +13,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnapPin/releases)
 [![Stars](https://img.shields.io/github/stars/wangchaozhi/SnapPin?style=flat&color=f59e0b)](https://github.com/wangchaozhi/SnapPin/stargazers)
 
-[English](README.md) | [简体中文](README.zh-CN.md) | **日本語**
+[简体中文](README.md) | [English](README.en.md) | **日本語**
 
 [最新版をダウンロード](https://github.com/wangchaozhi/SnapPin/releases/latest) · [主な機能](#主な機能) · [ショートカット](#デフォルトのショートカット) · [インストール](#インストール)
 

@@ -1,11 +1,11 @@
 <div align="center">
 
-<img src="resources/icons/png/snappin-256.png" width="96" height="96" alt="SnapPin Logo" />
+<img src="resources/icons/png/snappin-256.png" width="96" height="96" alt="SnapPin 图标" />
 
 # SnapPin
 
-**Free, Open-Source, Native C++ Cross-Platform Alternative to Snipaste & PixPin**  
-Screenshot · Pin to Screen · Scrolling Capture · MP4/GIF Recorder · Offline PP-OCRv5 & Translation
+**完全免费开源、原生 C++ 打造的跨平台 Snipaste & PixPin 替代工具**  
+截图 · 标注美化 · 贴图 · 录制式长截图 · MP4/GIF 录屏 · 离线 PP-OCRv5 与原地翻译
 
 [![Release](https://img.shields.io/github/v/release/wangchaozhi/SnapPin?color=007aff&label=Release)](https://github.com/wangchaozhi/SnapPin/releases)
 [![CI](https://github.com/wangchaozhi/SnapPin/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/SnapPin/actions/workflows/ci.yml)
@@ -13,102 +13,107 @@ Screenshot · Pin to Screen · Scrolling Capture · MP4/GIF Recorder · Offline 
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnapPin/releases)
 [![Stars](https://img.shields.io/github/stars/wangchaozhi/SnapPin?style=flat&color=f59e0b)](https://github.com/wangchaozhi/SnapPin/stargazers)
 
-**English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
+**简体中文** | [English](README.en.md) | [日本語](README.ja.md)
 
-[Download Latest](https://github.com/wangchaozhi/SnapPin/releases/latest) · [Features](#features) · [Shortcuts](#default-shortcuts) · [Installation](#installation)
+[下载最新版](https://github.com/wangchaozhi/SnapPin/releases/latest) · [功能亮点](#功能) · [快捷键](#快捷键默认) · [安装说明](#安装)
 
 </div>
 
-> Built with native C++ (zero Electron bloat) and a clean pastel annotation toolbar. If SnapPin saves you time, a ⭐ **Star** helps more people discover it!
+> 原生 C++ 编写（无 Electron 臃肿依赖），清爽柔和的标注工具栏。如果觉得 SnapPin 好用，欢迎点个 ⭐ **Star** 支持开源开发！
 
-## Why SnapPin?
+## 对比同类工具
 
-| Feature | **SnapPin** | Snipaste | PixPin | Flameshot |
+| 特性 | **SnapPin** | Snipaste | PixPin | Flameshot |
 |---|:---:|:---:|:---:|:---:|
-| Free & Open Source (GPL-3.0) | ✅ 100% Free & OSS | ❌ Proprietary (Pro) | ❌ Proprietary (Paid) | ✅ Open Source |
-| Windows / macOS / Linux | ✅ All 3 Platforms | ⚠️ Linux Pro only | ❌ No Linux | ✅ All 3 Platforms |
-| Native Lightweight (C++) | ✅ | ✅ | ✅ | ✅ |
-| Smart Window/UI Detection & Pin | ✅ | ✅ | ✅ | ⚠️ Basic Pinning |
-| Scrolling Capture (No Accessibility needed) | ✅ | ❌ | ✅ | ❌ |
-| Screen Recording (Hardware MP4 / GIF) | ✅ | ❌ | ✅ | ❌ |
-| Built-in Offline OCR (PP-OCRv5) & Translate | ✅ | ❌ | ✅ (Partially Paid) | ❌ |
-| Spotlight / Gaussian Blur / Beautify | ✅ | ⚠️ Basic | ✅ | ⚠️ Basic |
+| 开源免费（GPL-3.0） | ✅ 完全免费开源 | ❌ 闭源（Pro 收费） | ❌ 闭源（会员收费） | ✅ 开源 |
+| 跨平台（Win / macOS / Linux） | ✅ 原生三端 | ⚠️ Linux 仅 Pro | ❌ 暂无 Linux | ✅ 三端 |
+| 原生轻量化（C++） | ✅ | ✅ | ✅ | ✅ |
+| 窗口/像素级元素识别 + 贴图 | ✅ | ✅ | ✅ | ⚠️ 贴图能力较弱 |
+| 录制式长截图（无需辅助功能权限） | ✅ | ❌ | ✅ | ❌ |
+| 屏幕录制（MP4 硬件编码 / GIF） | ✅ | ❌ | ✅ | ❌ |
+| 内置离线 OCR（PP-OCRv5）+ 翻译 | ✅ | ❌ | ✅（部分收费） | ❌ |
+| 聚光灯 / 高斯模糊 / 一键美化 | ✅ | ⚠️ 基础标注 | ✅ | ⚠️ 基础标注 |
 
-## Screenshots
+## 项目截图
 
-| Capture & Smart Selection | Annotation Toolbar |
+| 截图与智能选区 | 标注工具栏 |
 | :---: | :---: |
-| ![Capture & Selection](docs/images/zhihu/2095581384370828615-01.jpg) | ![Annotation Tools](docs/images/zhihu/2095581384370828615-02.jpg) |
-| **Offline PP-OCRv5** | **Pinned Windows & Context Menu** |
-| ![Offline OCR](docs/images/zhihu/2095581384370828615-03.jpg) | ![Pinned Images & Context Menu](docs/images/zhihu/2095581384370828615-04.jpg) |
+| ![截图与选区](docs/images/zhihu/2095581384370828615-01.jpg) | ![标注工具](docs/images/zhihu/2095581384370828615-02.jpg) |
+| **内置离线 OCR** | **贴图与右键菜单** |
+| ![离线 OCR](docs/images/zhihu/2095581384370828615-03.jpg) | ![贴图与右键菜单](docs/images/zhihu/2095581384370828615-04.jpg) |
 
-## Features
+## 功能
 
-- **Smart Screenshot**: Automatic top-level window detection; hold `Cmd`/`Ctrl` for fine-grained pixel-based UI element detection (works even inside remote desktops and VMs). Edge snapping while dragging (`Alt` to disable), magnifier & color picker, multi-monitor / mixed-DPI / cross-screen selection, and accurate Windows HDR / ACM tone mapping.
-- **Annotations & Beautify**: Rectangle, ellipse, line, arrow, pen, highlighter, mosaic (toggle Fill for Gaussian Blur), Spotlight, eraser, text, and numbered steps; clean pastel palette, scroll-wheel stroke width, select/move/restyle, full undo/redo, and one-click **Beautify (`Ctrl+B`)** with rounded corners, shadow, and gradient backdrop.
-- **Recording-Style Scrolling Capture**: Continuous 30 FPS capture stream (`SCStream` on macOS, `X11RegionStream` on Linux) with zero-drift bridge stitching — scroll naturally with trackpad inertia, wheel, scrollbar, or keyboard with **no Accessibility permission required**; auto-detects sticky headers/footers and static sidebars; press `Esc` anytime to cancel.
-- **Screen Recording (MP4 / GIF)**: Floating control bar to switch between hardware-accelerated H.264 MP4 (with BT.709 color accuracy & automatic software fallback on Windows) and zero-dependency native GIF89a, 30/60 FPS, compression presets (High / Standard / Compact), cursor & click-ripple highlight, 3s countdown, resizable ready frame, and pause/resume.
-- **Pin to Screen**: Float screenshots or clipboard images/text always on top; zoom, opacity, rotate/flip, thumbnail mode, click-through, re-edit annotations, and restore closed pins from the tray.
-- **Offline OCR & Translation**: Bundled [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR) via ONNX Runtime for offline OCR across all 3 platforms; in-place translated overlay (`T` on a pinned image to toggle original/translation) powered by macOS native offline translation, OpenAI-compatible APIs, or native Gemini APIs.
-- **Polish & Productivity**: Screenshot history, customizable global hotkeys, launch at startup, system tray, built-in auto-updater, and live-switching trilingual UI (English / 简体中文 / 日本語).
+- **智能截图**：自动识别顶层窗口，按住 `Cmd`/`Ctrl` 可按截图像素细化识别按钮、输入框、文字块与图标（不依赖 UI Automation，远程桌面/虚拟机同样有效）；边缘吸附（`Alt` 暂禁）、放大镜取色、多屏/混合 DPI/跨屏选区，以及 Windows HDR / ACM 色彩准确映射。
+- **标注与一键美化**：矩形、椭圆、直线、箭头、画笔、荧光笔、马赛克（勾选填充切换高斯模糊）、聚光灯、橡皮擦、文字、序号；马卡龙色板、滚轮调粗细、选中移动/改样式、撤销重做，支持 `Ctrl+B` 一键添加圆角、阴影与渐变背景美化导出。
+- **录制式长截图**：macOS 原生 `SCStream` / Linux `X11RegionStream` 30 FPS 持续采帧 + 零漂移桥接拼接，**无需辅助功能权限**，触控板惯性、滚轮、拖滚动条、键盘翻页均可自然滚动，自动剔除吸顶栏与左右侧边栏，随时按 `Esc` 退出。
+- **录屏（MP4 / GIF）**：悬浮控制条一键切换 MP4 硬件编码（BT.709 标准色彩，Windows 硬件失败自动回退软编）与零依赖原生 GIF89a，支持 30/60 FPS、三档压缩预设、鼠标指针与点击波纹动效、3 秒倒计时、准备态拖边微调与暂停/继续。
+- **贴图**：截图或剪贴板图文置顶贴在屏幕上，支持缩放、透明度、旋转/翻转、缩略图、鼠标穿透、二次标注及托盘恢复。
+- **离线 OCR 与原地翻译**：内置 [PP-OCRv5](https://github.com/PaddlePaddle/PaddleOCR) + ONNX Runtime 三端离线识字；支持 macOS 本机离线翻译、OpenAI 兼容及 Gemini 原生 API，贴图上按 `T` 键在原文与译文间一键切换。
+- **效率与多语言**：截图历史、自定义全局快捷键、开机自启、系统托盘、自动更新，以及中 / 英 / 日三语界面实时热切换。
 
-## Default Shortcuts
+## 快捷键（默认）
 
-| Shortcut | Action |
+| 快捷键 | 功能 |
 |---|---|
-| `F1` | Capture screenshot |
-| `Alt+F1` | Record screen |
-| `F3` | Pin from clipboard |
-| `Shift+F3` | Hide / show all pins |
-| `Ctrl+F3` | Toggle click-through for the pin under cursor (or clear all click-through pins if cursor is not over a pin) |
+| F1 | 截图 |
+| Alt+F1 | 录屏 |
+| F3 | 贴剪贴板 |
+| Shift+F3 | 隐藏 / 显示所有贴图 |
+| Ctrl+F3 | 光标下贴图的鼠标穿透开 / 关（光标不在贴图上时取消所有贴图的穿透） |
 
-- **During capture**: Double-click / `Enter` / `Ctrl+C` to copy, `Ctrl+S` to save, `Ctrl+Shift+S` to quick-save to `Pictures/SnapPin` (no dialog), `Ctrl+T` to pin, `Ctrl+L` for scrolling capture, `Ctrl+G` for screen recording, `Ctrl+R` for OCR, `Ctrl+E` for translation, `Esc` to cancel; `Ctrl+A` for full screen, `,` / `.` to cycle previous capture regions; before selecting, press `Shift` to toggle color format (RGB / HEX) and `C` to copy color.
-- **While annotating**: Scroll wheel adjusts stroke width (or selected shape's width), hold `Shift` for squares/circles and 45° snapping on lines/arrows, `Delete` removes selected shape.
-- On macOS, `Ctrl` above corresponds to `Command`; `F` keys may require holding `fn` depending on keyboard settings.
-- **Text tool**: `Enter` inserts a new line, `Ctrl+Enter` or clicking outside finishes editing, `Esc` cancels.
-- **On a pinned image**: Scroll wheel to zoom, `Ctrl`+scroll for opacity, `0` for original size, `1` / `2` to rotate, `3` / `4` to flip horizontally/vertically, `Shift`+double-click for thumbnail mode, `Space` to edit, `R` for OCR, `T` to toggle translation, double-click / `Esc` to close.
-- **Tray icon**: On Windows, left-click captures, middle-click pins clipboard, right-click opens menu; on macOS / Linux, clicking opens the menu.
+截图时：双击 / 回车 / Ctrl+C 复制，Ctrl+S 保存，Ctrl+Shift+S 快速保存到“图片/SnapPin”（不弹对话框），Ctrl+T 贴图，Ctrl+L 长截图，Ctrl+G 录屏，Ctrl+R 识别文字，Ctrl+E 截图翻译，Esc 取消；
+Ctrl+A 全屏，`,` / `.` 切换到之前截过的区域；未选区时 Shift 切换颜色格式（RGB / HEX），C 复制颜色。
+标注时：滚轮调粗细（选中已画的标注时调它的粗细），按住 Shift 画正方形 / 圆、直线和箭头吸附 45°，Delete 删除选中的标注。
+macOS 上文中的 Ctrl 均为 Command；F 键在 Mac 键盘上可能需要按住 fn。
+文字工具：回车换行，Ctrl+回车或点击别处完成，Esc 取消。
+贴图上：滚轮缩放，Ctrl+滚轮透明度，0 原始大小，1 / 2 旋转，3 / 4 水平 / 垂直翻转，Shift+双击缩略图，空格编辑，R 识别文字，T 切换翻译，双击 / Esc 关闭；
+右键菜单或 Ctrl+F3 设置鼠标穿透（光标移到贴图上再按 Ctrl+F3 恢复），托盘“恢复关闭的贴图”找回误关的贴图（可在设置里绑定快捷键）。
+托盘图标：Windows 左键截图、中键贴剪贴板、右键菜单；macOS / Linux 单击只弹出菜单。
 
-## Installation
+## 安装
 
-### Windows
-Download `SnapPin-x.y.z-windows-x64.zip` from [Releases](https://github.com/wangchaozhi/SnapPin/releases), extract it, and run `SnapPin.exe`. Built-in auto-update downloads, replaces, and restarts the app automatically across all three platforms.
+从 [Releases](https://github.com/wangchaozhi/SnapPin/releases) 下载 `SnapPin-x.y.z-windows-x64.zip`，解压后运行 `SnapPin.exe`。
+新版本发布后程序会提示更新，确认后自动下载、替换并重启（三个平台都支持，重启后会提示更新结果）。
 
-### macOS
-Download `SnapPin-x.y.z-macos-arm64.dmg` (macOS 14+, Apple Silicon) from [Releases](https://github.com/wangchaozhi/SnapPin/releases) and drag `SnapPin.app` into **Applications**.
-Because newer ONNX Runtime releases no longer provide Intel macOS binaries, Intel builds are discontinued starting from `0.2.41` (`0.2.40` and earlier universal builds will not auto-update to arm64 and require a one-time manual download).
+macOS（14 及以上，Apple 芯片）下载 `SnapPin-x.y.z-macos-arm64.dmg`，打开后把 `SnapPin.app` 拖到“应用程序”。
+文字识别用的 ONNX Runtime 新版不再提供 Intel 版 macOS 库，所以从 0.2.41 起不再发布 Intel 版本；
+0.2.40 及更早的通用版（`macos-universal`）不会自动更新到 Apple 芯片版本，需要手动下载一次。
+安装包用固定的自签名证书签名（不是苹果开发者证书），第一次打开需要在“系统设置 > 隐私与安全性”里允许；之后升级时已授予的权限保持有效。程序需要两项权限（系统设置 > 隐私与安全性）：
 
-The app is signed with a consistent self-signed certificate (`SnapPin Release`), so on first launch you may need to allow it under **System Settings > Privacy & Security**; granted permissions persist across future upgrades. Two permissions are used:
-- **Screen Recording**: Required for capturing the screen (without it, only the desktop wallpaper is captured).
-- **Accessibility**: Optional; used for scroll-wheel throttling during scrolling capture.
+- **屏幕录制**：截屏必需，没有时只能截到桌面壁纸
+- **辅助功能**：识别窗口内的控件、长截图时接管滚动；不授权时这两项退化为只识别窗口、直接滚动
 
-### Linux
-Download `SnapPin-x.y.z-linux-x86_64.AppImage`, run `chmod +x`, and launch it. Auto-update replaces the AppImage in place. Support varies between X11 and Wayland:
+自动更新会校验新版本的签名与当前程序一致后再替换 `SnapPin.app`，失败时保留原版本；`.app` 所在目录没有写权限（或直接从“下载”里打开）时改为打开发布页。
 
-| Feature | X11 | Wayland |
+Linux 下载 `SnapPin-x.y.z-linux-x86_64.AppImage`，`chmod +x` 后直接运行。自动更新会原地替换这个 AppImage 文件（文件名不变，快捷键命令继续有效），放在没有写权限的目录时改为打开发布页。X11 和 Wayland 会话的支持程度不同：
+
+| | X11 | Wayland |
 |---|---|---|
-| Screen capture | ✅ | ✅ via `xdg-desktop-portal` |
-| Window detection | ✅ | ❌ Compositor restricts reading other windows; manual selection only |
-| Global hotkeys | ✅ | ❌ Bind custom shortcuts in system settings (see below) |
-| Scrolling capture | ✅ | ❌ Not available |
-| Control detection / scroll throttling | ❌ | ❌ |
-| Free pin positioning | ✅ | ⚠️ Initial position decided by compositor; draggable afterward |
-| Offline OCR | ✅ | ✅ |
+| 截屏 | ✅ | ✅ 通过 xdg-desktop-portal，首次使用桌面会询问是否允许 |
+| 识别窗口 | ✅ | ❌ 系统不允许读取其他窗口位置，只能手动框选 |
+| 全局快捷键 | ✅ | ❌ 需要在系统设置里自己绑定（见下） |
+| 长截图 | ✅ | ❌ 无法连续截屏和摆放选区边框，不提供 |
+| 识别控件、长截图接管滚动 | ❌ | ❌ |
+| 贴图自由摆放 | ✅ | ⚠️ 初始位置由合成器决定，之后可以拖动 |
+| 识别文字 | ✅ | ✅ |
 
-On Wayland, bind custom keyboard shortcuts in your desktop settings to `/path/to/SnapPin.AppImage <action>`, where `<action>` can be `capture`, `record_capture`, `ocr_capture`, `translate_capture`, `pin_clipboard`, `toggle_pins`, or `history`.
+Wayland 下在系统设置的键盘快捷键里添加自定义快捷键，命令填 `/路径/SnapPin.AppImage capture`。
+可用的动作：`capture`（截图）、`record_capture`（录屏）、`ocr_capture`（截图识字）、`translate_capture`（截图翻译）、`pin_clipboard`（贴剪贴板）、`toggle_pins`（隐藏 / 显示贴图）、`history`（截图历史）。
+SnapPin 已在运行时，这条命令只会把动作交给正在运行的实例。
 
-## Building from Source
+## 构建
 
-Requires Qt 6.7+ (`Widgets`, `Network`) and CMake 3.21+. During CMake configuration, ONNX Runtime and PP-OCRv5 models (~30–80 MB, SHA256-verified) are downloaded once into `build/_deps`.
+需要 Qt 6.7+（Widgets、Network）和 CMake 3.21+。配置时会下载 ONNX Runtime 和 PP-OCRv5 模型（约 30～80MB，校验 SHA256），放在构建目录的 `_deps` 里，之后不再重复下载。
 
-**Windows (MSVC):**
 ```bash
-cmake -S . -B build -DCMAKE_PREFIX_PATH=<Qt-dir>/msvc2022_64
+cmake -S . -B build -DCMAKE_PREFIX_PATH=<Qt 安装目录>/msvc2022_64
 cmake --build build --config Release
 ctest --test-dir build -C Release
 ```
 
-**macOS (Homebrew Qt):**
+macOS 上可以用 Homebrew 的 Qt：
+
 ```bash
 brew install qt cmake ninja
 cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$(brew --prefix qt)
@@ -116,34 +121,37 @@ cmake --build build
 open build/SnapPin.app
 ```
 
-To keep macOS Screen Recording and Accessibility permissions valid across local rebuilds, sign with a fixed local identity:
-```bash
-cmake -S . -B build -DSNAPPIN_CODESIGN_IDENTITY="SnapPin Release"
-```
+Linux（Ubuntu 26.04 为例）：
 
-**Linux (e.g. Ubuntu 26.04):**
 ```bash
 sudo apt install build-essential cmake ninja-build qt6-base-dev libxcb1-dev libgl-dev
 cmake -S . -B build -G Ninja
 cmake --build build
 ```
 
-Pushing a `v*` tag triggers GitHub Actions to build and publish a Release.
+macOS 的屏幕录制、辅助功能权限跟签名绑定。默认的 ad-hoc 签名每次编译都会变，权限随之失效；
+本机开发时用固定的签名身份编译，授权一次即可长期有效：
 
-## Project Structure
+```bash
+cmake -S . -B build -DSNAPPIN_CODESIGN_IDENTITY="SnapPin Release"
+```
 
-| Directory | Description |
+推送 `v*` 标签会触发 GitHub Actions 构建并发布 Release。
+
+## 代码结构
+
+| 目录 | 内容 |
 |---|---|
-| `src/platform` | Platform abstractions & implementations: Windows (DXGI / GDI capture, UI Automation, global hotkeys), macOS (ScreenCaptureKit, CGWindowList, Carbon hotkeys, CGEventTap), Linux (X11 EWMH / XGrabKey, Wayland xdg-desktop-portal) |
-| `src/capture` | Capture overlay (State pattern), floating editor toolbar, scrolling stitcher & session |
-| `src/record` | Region screen recorder UI, zero-dependency GIF89a encoder, and native MP4 encoders |
-| `src/annotation` | Annotation shapes, tools (Strategy pattern), undo stack (Command pattern) |
-| `src/pin` | Pinned image windows and lifecycle management |
-| `src/ocr` `src/translate` | Offline PP-OCRv5 text recognition and screenshot translation |
-| `src/history` `src/update` `src/app` | Capture history, auto-updater, settings, and application context |
+| `src/platform` | 平台接口；Windows 实现（DXGI / GDI 截屏、UI Automation、全局快捷键）、macOS 实现（ScreenCaptureKit、CGWindowList + 辅助功能、Carbon 快捷键、CGEventTap）与 Linux 实现（X11：EWMH 窗口列表、XGrabKey；Wayland：xdg-desktop-portal 截屏） |
+| `src/capture` | 截图遮罩（状态模式）、工具栏、长截图拼接 |
+| `src/record` | 区域录屏会话、零依赖 GIF89a 编码器与各平台原生 MP4 编码器 |
+| `src/annotation` | 标注图形、工具（策略模式）、撤销栈（命令模式） |
+| `src/ocr` `src/translate` | 离线 PP-OCRv5 文字识别与截图翻译 |
+| `src/pin` | 贴图窗口与管理 |
+| `src/history` `src/update` `src/app` | 截图历史、自动更新、设置与应用上下文 |
 
-## License
+## 开源协议
 
-This project is licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE).
+本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。
 
-Copyright © 2025–2026 [wangchaozhi](https://github.com/wangchaozhi). Any redistribution or derivative work must retain the original copyright and license notice, state significant changes, and be distributed under GPL-3.0.
+Copyright © 2025–2026 [wangchaozhi](https://github.com/wangchaozhi). 任何再分发或基于本项目的衍生作品均须保留原作者版权与协议声明、标明修改记录，并以 GPL-3.0 开源。
