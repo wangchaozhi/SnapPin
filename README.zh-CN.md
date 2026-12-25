@@ -1,29 +1,29 @@
 <div align="center">
 
-<img src="resources/icons/png/snappin-256.png" width="96" height="96" alt="PinCut 图标" />
+<img src="resources/icons/png/snappin-256.png" width="96" height="96" alt="SnapPin 图标" />
 
-# PinCut
+# SnapPin
 
 **完全免费开源、原生 C++ 打造的跨平台 Snipaste & PixPin 替代工具**  
 截图 · 标注美化 · 贴图 · 录制式长截图 · MP4/GIF 录屏 · 离线 PP-OCRv5 与原地翻译
 
-[![Release](https://img.shields.io/github/v/release/wangchaozhi/PinCut?color=007aff&label=Release)](https://github.com/wangchaozhi/PinCut/releases)
-[![CI](https://github.com/wangchaozhi/PinCut/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/PinCut/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wangchaozhi/SnapPin?color=007aff&label=Release)](https://github.com/wangchaozhi/SnapPin/releases)
+[![CI](https://github.com/wangchaozhi/SnapPin/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/SnapPin/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/PinCut/releases)
-[![Stars](https://img.shields.io/github/stars/wangchaozhi/PinCut?style=flat&color=f59e0b)](https://github.com/wangchaozhi/PinCut/stargazers)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnapPin/releases)
+[![Stars](https://img.shields.io/github/stars/wangchaozhi/SnapPin?style=flat&color=f59e0b)](https://github.com/wangchaozhi/SnapPin/stargazers)
 
 [English](README.md) | **简体中文** | [日本語](README.ja.md)
 
-[下载最新版](https://github.com/wangchaozhi/PinCut/releases/latest) · [功能亮点](#功能) · [快捷键](#快捷键默认) · [安装说明](#安装)
+[下载最新版](https://github.com/wangchaozhi/SnapPin/releases/latest) · [功能亮点](#功能) · [快捷键](#快捷键默认) · [安装说明](#安装)
 
 </div>
 
-> 原生 C++ 编写（无 Electron 臃肿依赖），清爽柔和的标注工具栏。如果觉得 PinCut 好用，欢迎点个 ⭐ **Star** 支持开源开发！
+> 原生 C++ 编写（无 Electron 臃肿依赖），清爽柔和的标注工具栏。如果觉得 SnapPin 好用，欢迎点个 ⭐ **Star** 支持开源开发！
 
 ## 对比同类工具
 
-| 特性 | **PinCut** | Snipaste | PixPin | Flameshot |
+| 特性 | **SnapPin** | Snipaste | PixPin | Flameshot |
 |---|:---:|:---:|:---:|:---:|
 | 开源免费（GPL-3.0） | ✅ 完全免费开源 | ❌ 闭源（Pro 收费） | ❌ 闭源（会员收费） | ✅ 开源 |
 | 跨平台（Win / macOS / Linux） | ✅ 原生三端 | ⚠️ Linux 仅 Pro | ❌ 暂无 Linux | ✅ 三端 |
@@ -62,7 +62,7 @@
 | Shift+F3 | 隐藏 / 显示所有贴图 |
 | Ctrl+F3 | 光标下贴图的鼠标穿透开 / 关（光标不在贴图上时取消所有贴图的穿透） |
 
-截图时：双击 / 回车 / Ctrl+C 复制，Ctrl+S 保存，Ctrl+Shift+S 快速保存到“图片/PinCut”（不弹对话框），Ctrl+T 贴图，Ctrl+L 长截图，Ctrl+G 录屏，Ctrl+R 识别文字，Ctrl+E 截图翻译，Esc 取消；
+截图时：双击 / 回车 / Ctrl+C 复制，Ctrl+S 保存，Ctrl+Shift+S 快速保存到“图片/SnapPin”（不弹对话框），Ctrl+T 贴图，Ctrl+L 长截图，Ctrl+G 录屏，Ctrl+R 识别文字，Ctrl+E 截图翻译，Esc 取消；
 Ctrl+A 全屏，`,` / `.` 切换到之前截过的区域；未选区时 Shift 切换颜色格式（RGB / HEX），C 复制颜色。
 标注时：滚轮调粗细（选中已画的标注时调它的粗细），按住 Shift 画正方形 / 圆、直线和箭头吸附 45°，Delete 删除选中的标注。
 macOS 上文中的 Ctrl 均为 Command；F 键在 Mac 键盘上可能需要按住 fn。
@@ -73,10 +73,10 @@ macOS 上文中的 Ctrl 均为 Command；F 键在 Mac 键盘上可能需要按�
 
 ## 安装
 
-从 [Releases](https://github.com/wangchaozhi/PinCut/releases) 下载 `PinCut-x.y.z-windows-x64.zip`，解压后运行 `PinCut.exe`。
+从 [Releases](https://github.com/wangchaozhi/SnapPin/releases) 下载 `SnapPin-x.y.z-windows-x64.zip`，解压后运行 `SnapPin.exe`。
 新版本发布后程序会提示更新，确认后自动下载、替换并重启（三个平台都支持，重启后会提示更新结果）。
 
-macOS（14 及以上，Apple 芯片）下载 `PinCut-x.y.z-macos-arm64.dmg`，打开后把 `PinCut.app` 拖到“应用程序”。
+macOS（14 及以上，Apple 芯片）下载 `SnapPin-x.y.z-macos-arm64.dmg`，打开后把 `SnapPin.app` 拖到“应用程序”。
 文字识别用的 ONNX Runtime 新版不再提供 Intel 版 macOS 库，所以从 0.2.41 起不再发布 Intel 版本；
 0.2.40 及更早的通用版（`macos-universal`）不会自动更新到 Apple 芯片版本，需要手动下载一次。
 安装包用固定的自签名证书签名（不是苹果开发者证书），第一次打开需要在“系统设置 > 隐私与安全性”里允许；之后升级时已授予的权限保持有效。程序需要两项权限（系统设置 > 隐私与安全性）：
@@ -84,9 +84,9 @@ macOS（14 及以上，Apple 芯片）下载 `PinCut-x.y.z-macos-arm64.dmg`，�
 - **屏幕录制**：截屏必需，没有时只能截到桌面壁纸
 - **辅助功能**：识别窗口内的控件、长截图时接管滚动；不授权时这两项退化为只识别窗口、直接滚动
 
-自动更新会校验新版本的签名与当前程序一致后再替换 `PinCut.app`，失败时保留原版本；`.app` 所在目录没有写权限（或直接从“下载”里打开）时改为打开发布页。
+自动更新会校验新版本的签名与当前程序一致后再替换 `SnapPin.app`，失败时保留原版本；`.app` 所在目录没有写权限（或直接从“下载”里打开）时改为打开发布页。
 
-Linux 下载 `PinCut-x.y.z-linux-x86_64.AppImage`，`chmod +x` 后直接运行。自动更新会原地替换这个 AppImage 文件（文件名不变，快捷键命令继续有效），放在没有写权限的目录时改为打开发布页。X11 和 Wayland 会话的支持程度不同：
+Linux 下载 `SnapPin-x.y.z-linux-x86_64.AppImage`，`chmod +x` 后直接运行。自动更新会原地替换这个 AppImage 文件（文件名不变，快捷键命令继续有效），放在没有写权限的目录时改为打开发布页。X11 和 Wayland 会话的支持程度不同：
 
 | | X11 | Wayland |
 |---|---|---|
@@ -98,9 +98,9 @@ Linux 下载 `PinCut-x.y.z-linux-x86_64.AppImage`，`chmod +x` 后直接运行�
 | 贴图自由摆放 | ✅ | ⚠️ 初始位置由合成器决定，之后可以拖动 |
 | 识别文字 | ✅ | ✅ |
 
-Wayland 下在系统设置的键盘快捷键里添加自定义快捷键，命令填 `/路径/PinCut.AppImage capture`。
+Wayland 下在系统设置的键盘快捷键里添加自定义快捷键，命令填 `/路径/SnapPin.AppImage capture`。
 可用的动作：`capture`（截图）、`record_capture`（录屏）、`ocr_capture`（截图识字）、`translate_capture`（截图翻译）、`pin_clipboard`（贴剪贴板）、`toggle_pins`（隐藏 / 显示贴图）、`history`（截图历史）。
-PinCut 已在运行时，这条命令只会把动作交给正在运行的实例。
+SnapPin 已在运行时，这条命令只会把动作交给正在运行的实例。
 
 ## 构建
 
@@ -118,7 +118,7 @@ macOS 上可以用 Homebrew 的 Qt：
 brew install qt cmake ninja
 cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$(brew --prefix qt)
 cmake --build build
-open build/PinCut.app
+open build/SnapPin.app
 ```
 
 Linux（Ubuntu 26.04 为例）：

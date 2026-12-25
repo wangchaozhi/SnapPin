@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=PinCut
+Name=SnapPin
 Comment=Screenshot, Pin, OCR & Screen Recording Tool
 Comment[zh_CN]=截图、贴图、OCR 识字与录屏工具
 Comment[ja]=スクリーンショット・ピン留め・OCR・画面録画ツール
-Exec=PinCut
-Icon=pincut
+Exec=SnapPin
+Icon=snappin
 Terminal=false
-StartupWMClass=PinCut
+StartupWMClass=SnapPin
 Categories=Utility;Graphics;
 Keywords=screenshot;pin;ocr;record;gif;mp4;screen;截图;贴图;录屏;
 Actions=Capture;Record;
@@ -16,10 +16,10 @@ Actions=Capture;Record;
 Name=Screenshot
 Name[zh_CN]=截图
 Name[ja]=スクリーンショット
-Exec=PinCut capture
+Exec=SnapPin capture
 
 [Desktop Action Record]
 Name=Screen Record
 Name[zh_CN]=录屏
 Name[ja]=画面録画
-Exec=PinCut record
+Exec=SnapPin record

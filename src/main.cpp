@@ -32,8 +32,8 @@ bool waitForServerGone(const QString& serverName)
 int main(int argc, char* argv[])
 {
     QApplication app(argc, argv);
-    QApplication::setApplicationName(QStringLiteral("PinCut"));
-    QApplication::setOrganizationName(QStringLiteral("PinCut"));
+    QApplication::setApplicationName(QStringLiteral("SnapPin"));
+    QApplication::setOrganizationName(QStringLiteral("SnapPin"));
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
     installAppTranslator(app, AppSettings::load().language);
     QApplication::setQuitOnLastWindowClosed(false); // 托盘常驻
@@ -48,7 +48,7 @@ int main(int argc, char* argv[])
     // 单实例。已有实例在运行时：
     // - 命令行带动作（快捷键命令）：把动作转给它后退出
     // - 直接打开程序：让它退出，由新打开的这个接管，保证运行的是刚点开的（最新的）那份程序
-    const QString serverName = QStringLiteral("PinCut-") + qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER"));
+    const QString serverName = QStringLiteral("SnapPin-") + qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER"));
     {
         QLocalSocket socket;
         socket.connectToServer(serverName);

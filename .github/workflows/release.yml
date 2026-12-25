@@ -44,25 +44,25 @@ jobs:
         shell: pwsh
         run: |
           $v = '${{ steps.ver.outputs.version }}'
-          $dir = 'dist/PinCut'
+          $dir = 'dist/SnapPin'
           New-Item -ItemType Directory $dir | Out-Null
-          Copy-Item build/Release/PinCut.exe $dir
+          Copy-Item build/Release/SnapPin.exe $dir
           # 文字识别用的 ONNX Runtime（构建时已复制到 exe 旁边）
           Copy-Item build/Release/onnxruntime.dll $dir
           # 文字识别模型（构建时已复制到 exe 旁边的 ocr/）
           Copy-Item build/Release/ocr $dir -Recurse
-          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime "$dir/PinCut.exe"
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime "$dir/SnapPin.exe"
           # 直接附带 VC++ 运行库，免去用户安装 vc_redist
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT\*.dll" | Copy-Item -Destination $dir
           # 发布包标记：有它自动更新才会覆盖安装目录
-          New-Item -ItemType File "$dir/pincut.portable" | Out-Null
-          Compress-Archive -Path $dir -DestinationPath "PinCut-$v-windows-x64.zip"
+          New-Item -ItemType File "$dir/snappin.portable" | Out-Null
+          Compress-Archive -Path $dir -DestinationPath "SnapPin-$v-windows-x64.zip"
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: PinCut-*-windows-x64.zip
+          path: SnapPin-*-windows-x64.zip
 
   macos:
     runs-on: macos-latest
@@ -122,27 +122,27 @@ jobs:
       - name: Package
         run: |
           v='${{ steps.ver.outputs.version }}'
-          macdeployqt build/PinCut.app
+          macdeployqt build/SnapPin.app
           # 发布包标记：有它自动更新才会替换 .app；必须在签名之前放入，否则会破坏签名
-          mkdir -p build/PinCut.app/Contents/Resources && touch build/PinCut.app/Contents/Resources/pincut.portable
+          mkdir -p build/SnapPin.app/Contents/Resources && touch build/SnapPin.app/Contents/Resources/snappin.portable
           # 不是苹果开发者证书，首次打开仍需在“隐私与安全性”里允许
           identity=-
           if security find-identity -p codesigning | grep -q '"SnapPin Release"'; then identity="SnapPin Release"; fi
-          codesign --force --deep --sign "$identity" build/PinCut.app
-          codesign -d -r- build/PinCut.app
+          codesign --force --deep --sign "$identity" build/SnapPin.app
+          codesign -d -r- build/SnapPin.app
           # 生成可拖拽安装到「应用程序」的 DMG
           dmg_root="$RUNNER_TEMP/dmg_root"
           rm -rf "$dmg_root"
           mkdir -p "$dmg_root"
-          ditto build/PinCut.app "$dmg_root/PinCut.app"
+          ditto build/SnapPin.app "$dmg_root/SnapPin.app"
           ln -s /Applications "$dmg_root/Applications"
-          hdiutil create -volname "PinCut" -srcfolder "$dmg_root" -ov -format UDZO "PinCut-$v-macos-arm64.dmg"
+          hdiutil create -volname "SnapPin" -srcfolder "$dmg_root" -ov -format UDZO "SnapPin-$v-macos-arm64.dmg"
           rm -rf "$dmg_root"
 
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: PinCut-*-macos-arm64.dmg
+          path: SnapPin-*-macos-arm64.dmg
 
   linux:
     # 在较老的系统上构建，AppImage 才能在更多发行版上运行（glibc 向后兼容）
@@ -190,7 +190,7 @@ jobs:
         run: |
           v='${{ steps.ver.outputs.version }}'
           DESTDIR=AppDir cmake --install build
-          test -f AppDir/usr/share/pincut/ocr/det.onnx && test -f AppDir/usr/share/pincut/ocr/rec.onnx
+          test -f AppDir/usr/share/snappin/ocr/det.onnx && test -f AppDir/usr/share/snappin/ocr/rec.onnx
           base=https://github.com/linuxdeploy
           wget -q $base/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q $base/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
@@ -199,12 +199,12 @@ jobs:
           # Qt 6.12 起 Wayland 客户端并入 qtbase，平台插件合并为 libqwayland.so
           EXTRA_PLATFORM_PLUGINS=libqwayland.so \
             ./linuxdeploy-x86_64.AppImage --appdir AppDir --plugin qt --output appimage
-          mv PinCut-*.AppImage "PinCut-$v-linux-x86_64.AppImage"
+          mv SnapPin-*.AppImage "SnapPin-$v-linux-x86_64.AppImage"
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: PinCut-*-linux-x86_64.AppImage
+          path: SnapPin-*-linux-x86_64.AppImage
 
   release:
     needs: [windows, macos, linux]
@@ -287,7 +287,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            PinCut-*.zip
-            PinCut-*.dmg
-            PinCut-*.AppImage
+            SnapPin-*.zip
+            SnapPin-*.dmg
+            SnapPin-*.AppImage
           body_path: release_notes.md

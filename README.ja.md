@@ -1,29 +1,29 @@
 <div align="center">
 
-<img src="resources/icons/png/snappin-256.png" width="96" height="96" alt="PinCut Logo" />
+<img src="resources/icons/png/snappin-256.png" width="96" height="96" alt="SnapPin Logo" />
 
-# PinCut
+# SnapPin
 
 **完全無料・オープンソースのネイティブ C++ 製 Snipaste & PixPin 代替ツール**  
 スクリーンショット · ピン留め · 録画式スクロールキャプチャ · MP4/GIF 録画 · オフライン OCR ＆ 翻訳
 
-[![Release](https://img.shields.io/github/v/release/wangchaozhi/PinCut?color=007aff&label=Release)](https://github.com/wangchaozhi/PinCut/releases)
-[![CI](https://github.com/wangchaozhi/PinCut/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/PinCut/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wangchaozhi/SnapPin?color=007aff&label=Release)](https://github.com/wangchaozhi/SnapPin/releases)
+[![CI](https://github.com/wangchaozhi/SnapPin/actions/workflows/ci.yml/badge.svg)](https://github.com/wangchaozhi/SnapPin/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/PinCut/releases)
-[![Stars](https://img.shields.io/github/stars/wangchaozhi/PinCut?style=flat&color=f59e0b)](https://github.com/wangchaozhi/PinCut/stargazers)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen.svg)](https://github.com/wangchaozhi/SnapPin/releases)
+[![Stars](https://img.shields.io/github/stars/wangchaozhi/SnapPin?style=flat&color=f59e0b)](https://github.com/wangchaozhi/SnapPin/stargazers)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **日本語**
 
-[最新版をダウンロード](https://github.com/wangchaozhi/PinCut/releases/latest) · [主な機能](#主な機能) · [ショートカット](#デフォルトのショートカット) · [インストール](#インストール)
+[最新版をダウンロード](https://github.com/wangchaozhi/SnapPin/releases/latest) · [主な機能](#主な機能) · [ショートカット](#デフォルトのショートカット) · [インストール](#インストール)
 
 </div>
 
-> Electron 不使用の軽量ネイティブ C++ 製。PinCut が役に立ったら、ぜひ GitHub で ⭐ **Star** を押して応援してください！
+> Electron 不使用の軽量ネイティブ C++ 製。SnapPin が役に立ったら、ぜひ GitHub で ⭐ **Star** を押して応援してください！
 
 ## 他ツールとの比較
 
-| 機能 | **PinCut** | Snipaste | PixPin | Flameshot |
+| 機能 | **SnapPin** | Snipaste | PixPin | Flameshot |
 |---|:---:|:---:|:---:|:---:|
 | 無料・オープンソース (GPL-3.0) | ✅ 完全無料・OSS | ❌ クローズド（有料Pro） | ❌ クローズド（有料） | ✅ OSS |
 | Windows / macOS / Linux | ✅ 3 OS ネイティブ | ⚠️ Linux は Pro のみ | ❌ Linux 非対応 | ✅ 3 OS |
@@ -62,7 +62,7 @@
 | `Shift+F3` | すべてのピンを表示 / 非表示 |
 | `Ctrl+F3` | カーソル下のピンのクリックスルー切替（ピン外の場合はすべて解除） |
 
-- **キャプチャ中**：ダブルクリック / `Enter` / `Ctrl+C` コピー、`Ctrl+S` 保存、`Ctrl+Shift+S` クイック保存（`Pictures/PinCut`）、`Ctrl+T` ピン留め、`Ctrl+L` スクロールキャプチャ、`Ctrl+G` 画面録画、`Ctrl+R` OCR、`Ctrl+E` 翻訳、`Ctrl+B` ビューティファイ切替、`Esc` キャンセル；`Ctrl+A` 全画面、`,` / `.` 履歴領域切替；未選択時は `Shift` で色形式（RGB / HEX）切替、`C` で色コピー。
+- **キャプチャ中**：ダブルクリック / `Enter` / `Ctrl+C` コピー、`Ctrl+S` 保存、`Ctrl+Shift+S` クイック保存（`Pictures/SnapPin`）、`Ctrl+T` ピン留め、`Ctrl+L` スクロールキャプチャ、`Ctrl+G` 画面録画、`Ctrl+R` OCR、`Ctrl+E` 翻訳、`Ctrl+B` ビューティファイ切替、`Esc` キャンセル；`Ctrl+A` 全画面、`,` / `.` 履歴領域切替；未選択時は `Shift` で色形式（RGB / HEX）切替、`C` で色コピー。
 - **注釈中**：ホイールで線の太さ調整、`Shift` で正方形／正円・45° スナップ、`Delete` で選択図形を削除。
 - macOS では上記の `Ctrl` は `Command` に置き換わります。
 - **ピン留め画像上**：ホイールで拡大縮小、`Ctrl`+ホイールで不透明度、`0` で原寸、`1` / `2` で回転、`3` / `4` で左右／上下反転、`Shift`+ダブルクリックでサムネイル化、`Space` で再編集、`R` で OCR、`T` で翻訳切替、ダブルクリック / `Esc` で閉じる。
@@ -70,17 +70,17 @@
 ## インストール
 
 ### Windows
-[Releases](https://github.com/wangchaozhi/PinCut/releases) から `PinCut-x.y.z-windows-x64.zip` をダウンロードし、展開して `PinCut.exe` を実行します。内蔵アップデーターにより新バージョンを自動ダウンロード・置換・再起動できます。
+[Releases](https://github.com/wangchaozhi/SnapPin/releases) から `SnapPin-x.y.z-windows-x64.zip` をダウンロードし、展開して `SnapPin.exe` を実行します。内蔵アップデーターにより新バージョンを自動ダウンロード・置換・再起動できます。
 
 ### macOS
-[Releases](https://github.com/wangchaozhi/PinCut/releases) から `PinCut-x.y.z-macos-arm64.dmg`（macOS 14 以降・Apple Silicon）をダウンロードし、`PinCut.app` を「アプリケーション」フォルダへドラッグします。
+[Releases](https://github.com/wangchaozhi/SnapPin/releases) から `SnapPin-x.y.z-macos-arm64.dmg`（macOS 14 以降・Apple Silicon）をダウンロードし、`SnapPin.app` を「アプリケーション」フォルダへドラッグします。
 
 固定の自己署名証明書（`SnapPin Release`）で署名されているため、初回起動時は「システム設定 > プライバシーとセキュリティ」から許可してください。以下の権限を使用します：
 - **画面収録**：スクリーンショット・録画に必須。
 - **アクセシビリティ**：任意。スクロールキャプチャ時のホイール制御に使用。
 
 ### Linux
-`PinCut-x.y.z-linux-x86_64.AppImage` をダウンロードし、`chmod +x` を付与して実行します。Wayland 環境ではデスクトップのキーボードショートカット設定で `/path/to/PinCut.AppImage <action>` を割り当ててください（`capture`、`record_capture`、`ocr_capture`、`translate_capture`、`pin_clipboard`、`toggle_pins`、`history`）。
+`SnapPin-x.y.z-linux-x86_64.AppImage` をダウンロードし、`chmod +x` を付与して実行します。Wayland 環境ではデスクトップのキーボードショートカット設定で `/path/to/SnapPin.AppImage <action>` を割り当ててください（`capture`、`record_capture`、`ocr_capture`、`translate_capture`、`pin_clipboard`、`toggle_pins`、`history`）。
 
 ## ソースからのビルド
 
@@ -98,7 +98,7 @@ ctest --test-dir build -C Release
 brew install qt cmake ninja
 cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=$(brew --prefix qt)
 cmake --build build
-open build/PinCut.app
+open build/SnapPin.app
 ```
 
 **Linux (例: Ubuntu 26.04):**

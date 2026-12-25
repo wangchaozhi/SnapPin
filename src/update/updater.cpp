@@ -30,7 +30,7 @@
 namespace {
 
 constexpr int kReportDelayMs = 3000;
-const char* const kPortableMarker = "pincut.portable";
+const char* const kPortableMarker = "snappin.portable";
 
 QString assetSuffix()
 {
@@ -48,7 +48,7 @@ QString assetSuffix()
 QNetworkRequest apiRequest(const QUrl& url)
 {
     QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PinCut/" APP_VERSION));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("SnapPin/" APP_VERSION));
     req.setRawHeader("Accept", "application/vnd.github+json");
     req.setTransferTimeout(30000);
     return req;
@@ -141,7 +141,7 @@ public:
     explicit UpdateDownloadDialog(const QString& version, const QString& assetName)
         : QDialog(nullptr)
     {
-        setWindowTitle(tr("PinCut 更新"));
+        setWindowTitle(tr("SnapPin 更新"));
         setWindowFlag(Qt::WindowStaysOnTopHint);
         setAttribute(Qt::WA_DeleteOnClose);
         setFixedWidth(380);
@@ -151,7 +151,7 @@ public:
         icon->setPixmap(QApplication::windowIcon().pixmap(32, 32));
         icon->setFixedSize(32, 32);
 
-        auto* title = new QLabel(tr("正在下载 PinCut %1").arg(version), this);
+        auto* title = new QLabel(tr("正在下载 SnapPin %1").arg(version), this);
         title->setObjectName(QStringLiteral("UpdateTitle"));
         m_percent = new QLabel(QStringLiteral("0%"), this);
         m_percent->setObjectName(QStringLiteral("UpdateVersion"));
@@ -239,7 +239,7 @@ QString installLogPath()
 // 替换程序需要所在目录可写（装在 Program Files、/usr 等目录时没有写权限）
 bool isDirWritable(const QDir& dir)
 {
-    QFile probe(dir.filePath(QStringLiteral(".pincut-write-test")));
+    QFile probe(dir.filePath(QStringLiteral(".snappin-write-test")));
     if (!probe.open(QIODevice::WriteOnly))
         return false;
     probe.close();
@@ -394,7 +394,7 @@ void Updater::reportLastInstall()
     const QStringList lines = text.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     const QString last = lines.isEmpty() ? QString() : lines.last().trimmed();
     if (last.startsWith(QLatin1String("updated")))
-        emit notify(tr("PinCut 已更新"), tr("当前版本 %1").arg(QStringLiteral(APP_VERSION)));
+        emit notify(tr("SnapPin 已更新"), tr("当前版本 %1").arg(QStringLiteral(APP_VERSION)));
     else if (last.startsWith(QLatin1String("failed")))
         emit notify(tr("更新失败"), tr("自动安装没有完成，请到发布页手动下载。\n%1").arg(last));
 }
@@ -489,7 +489,7 @@ void Updater::handleRelease(QNetworkReply* reply, bool interactive)
 void Updater::prompt(const ReleaseInfo& info)
 {
     QDialog dlg;
-    dlg.setWindowTitle(tr("PinCut 更新"));
+    dlg.setWindowTitle(tr("SnapPin 更新"));
     dlg.setWindowFlag(Qt::WindowStaysOnTopHint);
     dlg.setMinimumWidth(440);
     dlg.setMaximumWidth(520);
@@ -512,7 +512,7 @@ void Updater::prompt(const ReleaseInfo& info)
     titleRow->addWidget(ver);
     titleRow->addStretch();
 
-    auto* sub = new QLabel(selfInstall ? tr("下载完成后将自动安装并重启 PinCut。")
+    auto* sub = new QLabel(selfInstall ? tr("下载完成后将自动安装并重启 SnapPin。")
                                        : tr("当前安装位置不支持自动替换，将打开发布页手动下载。"),
                            &dlg);
     sub->setObjectName(QStringLiteral("UpdateSub"));
