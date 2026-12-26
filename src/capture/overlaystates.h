@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QPoint>
 #include <QPointF>
 #include <QRect>
@@ -55,7 +56,7 @@ private:
 
 class AdjustingState : public OverlayState {
 public:
-    explicit AdjustingState(OverlayWindow* w);
+    explicit AdjustingState(OverlayWindow* w, bool fromQuickClick = false);
     void mousePress(QMouseEvent* e) override;
     void mouseMove(QMouseEvent* e) override;
     void mouseRelease(QMouseEvent* e) override;
@@ -68,11 +69,18 @@ private:
     static constexpr int kDragShape = 10;
     int hitTest(const QPoint& pos) const;
     void updateCursor(int hit);
+    bool withinQuickDragWindow() const;
 
     int m_drag = 0;
     QPointF m_shapeMoved; // 本次拖动标注已累计的位移
     QPoint m_pressPos;
     QRect m_origin;
+    // 刚由空闲态单击选中整块窗口时启用短窗口保护：若紧接着拖动（如触控板轻点两下拖移、按压回弹），
+    // 改为放弃整块窗口并进入自由框选，而不是拖着整块窗口滑动
+    bool m_fromQuickClick = false;
+    bool m_quickDragArmed = false;
+    bool m_pendingDblClickCopy = false;
+    QElapsedTimer m_quickClickTimer;
 };
 
 class AnnotatingState : public OverlayState {

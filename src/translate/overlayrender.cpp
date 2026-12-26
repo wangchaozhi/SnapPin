@@ -1,6 +1,7 @@
 #include "overlayrender.h"
 
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QMap>
@@ -227,10 +228,13 @@ const FontStacks& fontStacks()
         s.cjkSerif = firstAvailableFamily(
             families, {"Songti SC", "STSong", "SimSun", "NSimSun", "Noto Serif CJK SC", "Source Han Serif SC",
                        "Hiragino Mincho ProN", "MS PMincho"});
-        s.fixedMono = QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+        const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        if (!fixed.family().isEmpty() && QFontInfo(fixed).fixedPitch())
+            s.fixedMono = fixed.family();
         if (s.fixedMono.isEmpty()) {
             s.fixedMono = firstAvailableFamily(
-                families, {"Menlo", "SF Mono", "Consolas", "Cascadia Mono", "DejaVu Sans Mono", "Courier New"});
+                families, {"Menlo", "SF Mono", "Consolas", "Cascadia Mono", "DejaVu Sans Mono", "Liberation Mono",
+                           "Courier New", "Monaco"});
         }
         return s;
     }();
@@ -1067,11 +1071,12 @@ void layoutText(QTextLayout& layout, const QRectF& rect, bool multiLine, qreal t
         QTextLine line = layout.createLine();
         if (!line.isValid())
             break;
-        line.setLineWidth(rect.width());
+        const qreal lineW = qMax<qreal>(1.0, rect.width());
+        line.setLineWidth(lineW);
         line.setPosition(QPointF(0, out->height));
         const qreal step = (multiLine && targetPitch > 0) ? qMax(line.height(), targetPitch) : line.height();
         out->height += step;
-        if (line.naturalTextWidth() > rect.width() + 0.5)
+        if (line.naturalTextWidth() > lineW + 0.5)
             overflowWidth = true; // 一个长单词就比框宽
         out->lines.append(line);
     }

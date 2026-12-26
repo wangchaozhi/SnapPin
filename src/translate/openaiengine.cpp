@@ -397,6 +397,7 @@ void OpenAiEngine::sendRequest(const QStringList& texts, const QString& target, 
 
     // 硬超时保护：即使 DNS / TLS 握手卡住也能在 20 秒内明确超时中止，避免界面永久卡在“正在翻译…”
     auto timedOut = std::make_shared<bool>(false);
+    auto cancelled = std::make_shared<bool>(false);
     auto* timeoutTimer = new QTimer(reply);
     timeoutTimer->setSingleShot(true);
     connect(timeoutTimer, &QTimer::timeout, reply, [reply, timedOut] {
@@ -405,17 +406,23 @@ void OpenAiEngine::sendRequest(const QStringList& texts, const QString& target, 
     });
     timeoutTimer->start(kTimeoutMs);
 
-    // 宿主窗口（贴图 / OCR 窗口）被双击关闭时立刻中止进行中的请求
-    if (hasContext && context)
-        connect(context, &QObject::destroyed, reply, &QNetworkReply::abort);
+    // 宿主窗口（贴图 / OCR 窗口）被双击关闭时立刻中止进行中的请求；
+    // 注意：QObject::destroyed 在 QPointer 清空之前触发，reply->abort() 会同步发出 finished，
+    // 必须先置位 cancelled，避免 finished 回调在宿主析构期间访问已析构的子类成员导致内存损坏
+    if (hasContext && context) {
+        connect(context, &QObject::destroyed, reply, [reply, cancelled] {
+            *cancelled = true;
+            reply->abort();
+        });
+    }
 
     const bool sentThinkingConfig = gemini && allowDisableThinking && shouldDisableGeminiThinking(m_model);
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, timeoutTimer, timedOut, gemini, sentThinkingConfig, allowDisableThinking, texts, target, apiKey, attempt,
-             context, hasContext, count, onDone] {
+            [this, reply, timeoutTimer, timedOut, cancelled, gemini, sentThinkingConfig, allowDisableThinking, texts, target,
+             apiKey, attempt, context, hasContext, count, onDone] {
         timeoutTimer->stop();
         reply->deleteLater();
-        if (hasContext && !context)
+        if (*cancelled || (hasContext && !context))
             return;
         const QByteArray data = reply->readAll();
         const QJsonObject json = QJsonDocument::fromJson(data).object();
@@ -425,6 +432,8 @@ void OpenAiEngine::sendRequest(const QStringList& texts, const QString& target, 
             onDone({}, tr("请求超时（%1 秒未响应），请检查网络或代理设置").arg(kTimeoutMs / 1000));
             return;
         }
+        if (reply->error() == QNetworkReply::OperationCanceledError)
+            return;
         if (reply->error() != QNetworkReply::NoError) {
             // 部分 Gemini 模型不支持 thinkingBudget=0，遇到 400 时自动去掉 thinkingConfig 重试一次
             if (sentThinkingConfig && status == 400) {
@@ -432,14 +441,16 @@ void OpenAiEngine::sendRequest(const QStringList& texts, const QString& target, 
                 return;
             }
             const bool retryableNet = status == 0 && isRetryableNetworkError(reply->error());
-            if (attempt < kMaxRetries && reply->error() != QNetworkReply::OperationCanceledError
-                && (isRetryableHttpStatus(status) || retryableNet)) {
+            if (attempt < kMaxRetries && (isRetryableHttpStatus(status) || retryableNet)) {
                 if (retryableNet)
                     m_net->clearConnectionCache(); // 代理偶发断开 TLS 连接时清掉连接池，下次新建连接
-                QTimer::singleShot(kRetryDelayMs, this,
-                                   [this, texts, target, apiKey, attempt, allowDisableThinking, context, hasContext, onDone] {
-                                       sendRequest(texts, target, apiKey, attempt + 1, allowDisableThinking, context, hasContext, onDone);
-                                   });
+                QTimer::singleShot(
+                    kRetryDelayMs, this,
+                    [this, cancelled, texts, target, apiKey, attempt, allowDisableThinking, context, hasContext, onDone] {
+                        if (*cancelled || (hasContext && !context))
+                            return;
+                        sendRequest(texts, target, apiKey, attempt + 1, allowDisableThinking, context, hasContext, onDone);
+                    });
                 return;
             }
             // 服务返回的错误说明比 Qt 的网络错误更有用（Key 不对、余额不足、限流…）
@@ -469,10 +480,13 @@ void OpenAiEngine::sendRequest(const QStringList& texts, const QString& target, 
         if (out.isEmpty()) {
             // 模型偶发格式走偏时自动重试一次
             if (attempt < kMaxRetries && finishReason != QLatin1String("SAFETY")) {
-                QTimer::singleShot(kRetryDelayMs, this,
-                                   [this, texts, target, apiKey, attempt, allowDisableThinking, context, hasContext, onDone] {
-                                       sendRequest(texts, target, apiKey, attempt + 1, allowDisableThinking, context, hasContext, onDone);
-                                   });
+                QTimer::singleShot(
+                    kRetryDelayMs, this,
+                    [this, cancelled, texts, target, apiKey, attempt, allowDisableThinking, context, hasContext, onDone] {
+                        if (*cancelled || (hasContext && !context))
+                            return;
+                        sendRequest(texts, target, apiKey, attempt + 1, allowDisableThinking, context, hasContext, onDone);
+                    });
                 return;
             }
             if (finishReason == QLatin1String("SAFETY"))

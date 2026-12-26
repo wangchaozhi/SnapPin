@@ -9,6 +9,7 @@ namespace {
 
 constexpr int kDragThreshold = 3;
 constexpr int kHandleSize = 7;
+constexpr qint64 kQuickDragWindowMs = 650;
 const QColor kAccent(0, 174, 255);
 
 QList<QPoint> handlePoints(const QRect& r)
@@ -78,7 +79,7 @@ void IdleState::mouseRelease(QMouseEvent* e)
     // 单击：直接选中当前显示的框（和看到的一致，即使新识别到的框还在等稳定）
     if (const QRect hover = w->hover(); !hover.isEmpty()) {
         w->setSelection(hover);
-        w->setState(std::make_unique<AdjustingState>(w));
+        w->setState(std::make_unique<AdjustingState>(w, true));
     }
 }
 
@@ -99,6 +100,8 @@ SelectingState::SelectingState(OverlayWindow* w, const QPoint& anchor)
     : OverlayState(w)
     , m_anchor(anchor)
 {
+    w->setCursor(Qt::CrossCursor);
+    w->setToolbarVisible(false);
     w->setHover({});
 }
 
@@ -144,11 +147,19 @@ void SelectingState::paint(QPainter& p) const
 
 // ---------------- AdjustingState ----------------
 
-AdjustingState::AdjustingState(OverlayWindow* w)
+AdjustingState::AdjustingState(OverlayWindow* w, bool fromQuickClick)
     : OverlayState(w)
+    , m_fromQuickClick(fromQuickClick)
 {
+    if (m_fromQuickClick)
+        m_quickClickTimer.start();
     w->setCursor(Qt::ArrowCursor);
     w->setToolbarVisible(true);
+}
+
+bool AdjustingState::withinQuickDragWindow() const
+{
+    return m_fromQuickClick && m_quickClickTimer.isValid() && m_quickClickTimer.elapsed() <= kQuickDragWindowMs;
 }
 
 int AdjustingState::hitTest(const QPoint& pos) const
@@ -184,6 +195,18 @@ void AdjustingState::mousePress(QMouseEvent* e)
     m_origin = w->selection();
     m_drag = hitTest(pos);
 
+    // 刚单击选中整块窗口后的短时间窗口内，若再次在非手柄处按下并拖动（触控板轻点后拖移/按压回弹），
+    // 先挂起而不立即进入“平移整块选区”，待移动超过阈值时转为自由框选
+    if (withinQuickDragWindow() && (m_drag == 0 || m_drag == 9)) {
+        m_drag = 0;
+        m_quickDragArmed = true;
+        m_pendingDblClickCopy = false;
+        return;
+    }
+    m_fromQuickClick = false;
+    m_quickDragArmed = false;
+    m_pendingDblClickCopy = false;
+
     // 手柄优先；其次是选区内已画的标注：选中并拖动
     AnnotationDoc* doc = w->toolContext().doc;
     Shape* shape = (m_drag == 9) ? doc->shapeAt(e->position()) : nullptr;
@@ -200,6 +223,20 @@ void AdjustingState::mousePress(QMouseEvent* e)
 void AdjustingState::mouseMove(QMouseEvent* e)
 {
     const QPoint pos = e->position().toPoint();
+    if (m_quickDragArmed) {
+        if ((pos - m_pressPos).manhattanLength() > kDragThreshold) {
+            OverlayWindow* host = w;
+            const QPoint anchor = m_pressPos;
+            m_quickDragArmed = false;
+            m_pendingDblClickCopy = false;
+            m_fromQuickClick = false;
+            host->clearSelection();
+            auto next = std::make_unique<SelectingState>(host, anchor);
+            next->mouseMove(e);
+            host->setState(std::move(next));
+        }
+        return;
+    }
     if (!m_drag) {
         const int hit = hitTest(pos);
         const bool overShape = hit == 9 && w->toolContext().doc->shapeAt(e->position());
@@ -258,6 +295,18 @@ void AdjustingState::mouseRelease(QMouseEvent* e)
 {
     if (e->button() != Qt::LeftButton)
         return;
+    if (m_quickDragArmed) {
+        const bool copy = m_pendingDblClickCopy && w->selection().contains(e->position().toPoint());
+        m_quickDragArmed = false;
+        m_pendingDblClickCopy = false;
+        m_fromQuickClick = false;
+        if (copy) {
+            w->finish(FinishAction::Copy);
+            return;
+        }
+        updateCursor(hitTest(e->position().toPoint()));
+        return;
+    }
     if (m_drag == kDragShape) {
         AnnotationDoc* doc = w->toolContext().doc;
         if (Shape* s = doc->selected())
@@ -270,7 +319,19 @@ void AdjustingState::mouseRelease(QMouseEvent* e)
 
 void AdjustingState::mouseDoubleClick(QMouseEvent* e)
 {
-    if (e->button() == Qt::LeftButton && w->selection().contains(e->position().toPoint()))
+    if (e->button() != Qt::LeftButton)
+        return;
+    const QPoint pos = e->position().toPoint();
+    if (withinQuickDragWindow()) {
+        // 触控板“轻点两下拖移”在双击间隔内会触发 mouseDoubleClickEvent；
+        // 先挂起：若随后拖动则转为自由框选，若直接松手再按正常双击复制整块窗口
+        m_pressPos = pos;
+        m_drag = 0;
+        m_quickDragArmed = true;
+        m_pendingDblClickCopy = w->selection().contains(pos);
+        return;
+    }
+    if (w->selection().contains(pos))
         w->finish(FinishAction::Copy);
 }
 

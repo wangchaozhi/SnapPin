@@ -127,21 +127,34 @@ void Translator::translate(const QStringList& texts, const QString& target, QWid
     }
     const QString lang = resolveTargetLanguage(target, texts.join(QLatin1Char('\n')));
     auto settled = std::make_shared<bool>(false);
+    auto cancelConn = std::make_shared<QMetaObject::Connection>();
+    auto contextConn = std::make_shared<QMetaObject::Connection>();
+    // 宿主开始析构时立即封口：QObject::destroyed 早于 QPointer 置空，避免引擎在析构期同步回调访问已销毁的窗口
+    if (context) {
+        *contextConn = connect(context, &QObject::destroyed, this, [settled, cancelConn] {
+            *settled = true;
+            QObject::disconnect(*cancelConn);
+        });
+    }
     // 若请求进行中切换了引擎（configure 删除旧引擎），立刻回调错误，避免界面一直卡在“正在翻译…”
-    QMetaObject::Connection cancelConn = connect(engine, &QObject::destroyed, this, [guard, onDone, result, settled]() mutable {
+    *cancelConn = connect(engine, &QObject::destroyed, this, [guard, onDone, result, settled, contextConn]() mutable {
+        QObject::disconnect(*contextConn);
         if (*settled || !guard)
             return;
         *settled = true;
         result.error = tr("翻译设置已更改，请重试");
         onDone(result);
     });
-    engine->translate(texts, lang, context, [guard, onDone, result, settled, cancelConn](const QStringList& out, const QString& error) mutable {
-        QObject::disconnect(cancelConn);
-        if (*settled || !guard)
-            return;
-        *settled = true;
-        result.texts = out;
-        result.error = error;
-        onDone(result);
-    });
+    engine->translate(texts, lang, context,
+                      [guard, onDone, result, settled, cancelConn, contextConn](const QStringList& out,
+                                                                                const QString& error) mutable {
+                          QObject::disconnect(*cancelConn);
+                          QObject::disconnect(*contextConn);
+                          if (*settled || !guard)
+                              return;
+                          *settled = true;
+                          result.texts = out;
+                          result.error = error;
+                          onDone(result);
+                      });
 }

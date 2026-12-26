@@ -2,6 +2,7 @@
 #include "translate/translatetext.h"
 
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QImage>
@@ -169,17 +170,28 @@ int main(int argc, char** argv)
         check("italic detection", st.size() == 1 && st[0].italic);
     }
 
-    // 4. 等宽字体识别（暗色背景语法代码）
+    // 4. 等宽字体识别（暗色背景语法代码；offscreen 平台下 FixedFont 可能不是真实等宽字体，回退到系统等宽族）
     {
         QFont monoFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-        monoFont.setPixelSize(26);
-        QRectF box;
-        const QString text = QStringLiteral("const result = translate(input);");
-        const QImage img = drawSampleLine(monoFont, text, QColor(30, 32, 40), QColor(220, 230, 240), 6, 6, &box);
-        const QList<DetectedTextStyle> st = detectBlockStyles(img, {makeSingleBlock(box, text)});
-        check("monospace detection",
-              st.size() == 1 && st[0].category == FontCategory::Mono,
-              QStringLiteral("cat=%1 px=%2").arg(int(st.value(0).category)).arg(st.value(0).pixelSize));
+        if (!QFontInfo(monoFont).fixedPitch()) {
+            const QString monoFam = pickFamily({"Menlo", "SF Mono", "Consolas", "Cascadia Mono", "DejaVu Sans Mono",
+                                                "Liberation Mono", "Courier New", "Monaco"});
+            if (!monoFam.isEmpty())
+                monoFont = QFont(monoFam);
+        }
+        if (QFontInfo(monoFont).fixedPitch()) {
+            monoFont.setPixelSize(26);
+            QRectF box;
+            const QString text = QStringLiteral("const result = translate(input);");
+            const QImage img = drawSampleLine(monoFont, text, QColor(30, 32, 40), QColor(220, 230, 240), 6, 6, &box);
+            const QList<DetectedTextStyle> st = detectBlockStyles(img, {makeSingleBlock(box, text)});
+            check("monospace detection",
+                  st.size() == 1 && st[0].category == FontCategory::Mono,
+                  QStringLiteral("family=%1 cat=%2 px=%3")
+                      .arg(QFontInfo(monoFont).family())
+                      .arg(int(st.value(0).category))
+                      .arg(st.value(0).pixelSize));
+        }
     }
 
     // 5. 衬线字体识别（仅在系统装有常见衬线字体时运行）

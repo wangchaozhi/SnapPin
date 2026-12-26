@@ -28,6 +28,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QTextEdit>
 #include <QUrl>
 #include <QScreen>
@@ -451,30 +452,37 @@ void AppContext::translatePin(PinWindow* pin, bool closeOnFail)
     // 原文在 m_original 里时（重新翻译）用原文，不翻译译文
     const QImage image = pin->hasTranslation() ? pin->originalImage() : pin->image();
     pin->setStatus(tr("正在识别文字…"));
-    auto fail = [this, closeOnFail](PinWindow* pin, const QString& message) {
-        pin->setStatus(QString());
-        if (closeOnFail)
-            pin->close();
+    QPointer<PinWindow> safePin(pin);
+    auto fail = [this, closeOnFail](const QPointer<PinWindow>& pin, const QString& message) {
+        if (pin) {
+            pin->setStatus(QString());
+            if (closeOnFail)
+                pin->close();
+        }
         m_tray->showMessage(tr("翻译"), message, QSystemTrayIcon::Warning, 4000);
     };
-    m_ocr->recognize(image, pin, [this, pin, image, fail](const OcrResult& r) {
+    m_ocr->recognize(image, pin, [this, safePin, image, fail](const OcrResult& r) {
+        if (!safePin)
+            return;
         if (!r.error.isEmpty())
-            return fail(pin, r.error);
+            return fail(safePin, r.error);
         const QList<TextBlock> blocks = groupTextBlocks(r.fragments);
         if (blocks.isEmpty())
-            return fail(pin, tr("没有识别到文字"));
+            return fail(safePin, tr("没有识别到文字"));
         QStringList texts;
         for (const TextBlock& b : blocks)
             texts << b.text;
-        pin->setStatus(m_translator->remoteHost().isEmpty()
-                           ? tr("正在翻译…（双击取消）")
-                           : tr("正在翻译（%1）… 双击取消").arg(m_translator->remoteHost()));
-        m_translator->translate(texts, Translator::targetLanguage(), pin, pin,
-                                [pin, image, blocks, fail](const TranslateResult& t) {
+        safePin->setStatus(m_translator->remoteHost().isEmpty()
+                               ? tr("正在翻译…（双击取消）")
+                               : tr("正在翻译（%1）… 双击取消").arg(m_translator->remoteHost()));
+        m_translator->translate(texts, Translator::targetLanguage(), safePin, safePin,
+                                [safePin, image, blocks, fail](const TranslateResult& t) {
+                                    if (!safePin)
+                                        return;
                                     if (!t.error.isEmpty())
-                                        return fail(pin, tr("翻译失败：%1").arg(t.error));
-                                    pin->setStatus(QString());
-                                    pin->showTranslation(renderTranslatedImage(image, blocks, t.texts));
+                                        return fail(safePin, tr("翻译失败：%1").arg(t.error));
+                                    safePin->setStatus(QString());
+                                    safePin->showTranslation(renderTranslatedImage(image, blocks, t.texts));
                                 });
     });
 }
