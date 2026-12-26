@@ -156,6 +156,7 @@ QList<TextBlock> groupTextBlocks(const QList<OcrFragment>& input)
         for (const OcrFragment& f : g) {
             b.box = b.box.isNull() ? f.box : b.box.united(f.box);
             b.lines.append(f.box);
+            b.lineTexts.append(f.text);
             heights += f.box.height();
         }
         b.lineHeight = heights / g.size();

@@ -24,8 +24,9 @@ QString resolveTargetLanguage(const QString& target, const QString& text);
 struct TextBlock {
     QRectF box;            // 整段的外框（图像坐标）
     QList<QRectF> lines;   // 每个文字片段的框，覆盖译文前先擦掉
-    qreal lineHeight = 0;  // 原文的平均行高，决定译文字号
+    qreal lineHeight = 0;  // 原文的平均行高，作为兜底字号参考
     QString text;          // 合并后的原文（不再按行断开）
+    QStringList lineTexts; // 与 lines 一一对应的片段原文，用于逐行校准原文字号与样式
 };
 QList<TextBlock> groupTextBlocks(const QList<OcrFragment>& fragments);
 
