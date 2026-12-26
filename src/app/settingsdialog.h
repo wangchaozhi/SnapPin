@@ -7,6 +7,7 @@
 #include <QPointer>
 
 class ActionRegistry;
+class ModelDownloader;
 class QCheckBox;
 class QComboBox;
 class QKeySequenceEdit;
@@ -66,6 +67,7 @@ private:
     QComboBox* m_openAiModel = nullptr;
     QPushButton* m_refreshModels = nullptr;
     QLineEdit* m_openAiKey = nullptr;
+    ModelDownloader* m_downloader = nullptr;
     QNetworkAccessManager* m_net = nullptr;
     QPointer<QNetworkReply> m_modelsReply;
     QString m_currentKeySecret;

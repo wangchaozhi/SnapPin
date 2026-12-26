@@ -5,6 +5,7 @@
 #include "i18n.h"
 #include "imageutil.h"
 #include "platform/platform.h"
+#include "translate/modeldownloader.h"
 #include "translate/openaiengine.h"
 #include "translate/secretstore.h"
 #ifdef Q_OS_MACOS
@@ -30,6 +31,7 @@
 #include <QGroupBox>
 #include <QKeySequenceEdit>
 #include <QLabel>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
 #include <QAction>
@@ -99,6 +101,7 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, const ActionRegistry
     , m_actions(actions)
     , m_historyDir(historyDir)
     , m_autostartChecked(autostartEnabled())
+    , m_downloader(new ModelDownloader(this))
 {
     setWindowFlags((windowFlags() | Qt::CustomizeWindowHint | Qt::WindowTitleHint | Qt::WindowCloseButtonHint)
                    & ~Qt::WindowMaximizeButtonHint & ~Qt::WindowFullscreenButtonHint);
@@ -309,9 +312,136 @@ QWidget* SettingsDialog::createTranslatePage()
     else
         m_translateEngine->addItem(tr("macOS 系统翻译（需要 macOS 26）"), QStringLiteral("system"));
 #endif
+    m_translateEngine->addItem(tr("离线神经翻译（ONNX 本机免费，中英互译）"), QStringLiteral("local"));
     m_translateEngine->addItem(tr("大模型 API（OpenAI / Gemini）"), QStringLiteral("openai"));
     engineForm->addRow(tr("翻译引擎："), m_translateEngine);
     layout->addLayout(engineForm);
+
+    auto* offline = new QGroupBox(tr("离线翻译模型（支持断点续传）"), page);
+    auto* offlineLayout = new QVBoxLayout(offline);
+    offlineLayout->setSpacing(8);
+
+    auto formatMB = [](qint64 bytes) {
+        return QString::number(double(bytes) / (1024.0 * 1024.0), 'f', 1) + QStringLiteral(" MB");
+    };
+    auto formatSpeed = [](double bps) {
+        if (bps >= 1024.0 * 1024.0)
+            return QString::number(bps / (1024.0 * 1024.0), 'f', 1) + QStringLiteral(" MB/s");
+        if (bps >= 1024.0)
+            return QString::number(bps / 1024.0, 'f', 0) + QStringLiteral(" KB/s");
+        return QString();
+    };
+
+    for (const ModelPackSpec& spec : ModelDownloader::builtinPacks()) {
+        const QString packId = spec.id;
+        auto* header = new QHBoxLayout;
+        auto* nameLabel = new QLabel(spec.displayName, offline);
+        QFont nf = nameLabel->font();
+        nf.setBold(true);
+        nameLabel->setFont(nf);
+        auto* statusLabel = new QLabel(offline);
+        statusLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        header->addWidget(nameLabel);
+        header->addStretch();
+        header->addWidget(statusLabel);
+        offlineLayout->addLayout(header);
+
+        auto* bar = new QProgressBar(offline);
+        bar->setRange(0, 1000);
+        bar->setTextVisible(false);
+        bar->setFixedHeight(10);
+        auto* actionBtn = new QPushButton(offline);
+        actionBtn->setFocusPolicy(Qt::NoFocus);
+        auto* deleteBtn = new QPushButton(tr("删除"), offline);
+        deleteBtn->setFocusPolicy(Qt::NoFocus);
+
+        auto* row = new QHBoxLayout;
+        row->addWidget(bar, 1);
+        row->addWidget(actionBtn);
+        row->addWidget(deleteBtn);
+        offlineLayout->addLayout(row);
+
+        auto* errorLabel = new QLabel(offline);
+        errorLabel->setWordWrap(true);
+        errorLabel->setStyleSheet(QStringLiteral("color:#e05252;"));
+        errorLabel->hide();
+        offlineLayout->addWidget(errorLabel);
+
+        auto applyProgress = [statusLabel, errorLabel, bar, actionBtn, deleteBtn, formatMB, formatSpeed](
+                                 const ModelPackProgress& p) {
+            const int pct = p.totalBytes > 0 ? qBound(0, int(p.downloadedBytes * 1000 / p.totalBytes), 1000) : 0;
+            bar->setValue(p.status == ModelPackStatus::Installed ? 1000 : pct);
+            statusLabel->setStyleSheet(QStringLiteral("color:gray;"));
+            errorLabel->setVisible(!p.error.isEmpty());
+            errorLabel->setText(p.error);
+            switch (p.status) {
+            case ModelPackStatus::NotInstalled:
+                statusLabel->setText(tr("未下载 · %1").arg(formatMB(p.totalBytes)));
+                actionBtn->setText(tr("下载"));
+                actionBtn->setEnabled(true);
+                deleteBtn->setEnabled(false);
+                break;
+            case ModelPackStatus::Partial:
+                statusLabel->setText(tr("已暂停 %1 / %2（可续传）")
+                                         .arg(formatMB(p.downloadedBytes), formatMB(p.totalBytes)));
+                actionBtn->setText(tr("继续下载"));
+                actionBtn->setEnabled(true);
+                deleteBtn->setEnabled(true);
+                break;
+            case ModelPackStatus::Downloading: {
+                const QString speed = formatSpeed(p.bytesPerSec);
+                const QString pctText = QString::number(pct / 10) + QLatin1Char('%');
+                statusLabel->setText(speed.isEmpty()
+                                         ? tr("下载中 %1（%2 / %3）")
+                                               .arg(pctText, formatMB(p.downloadedBytes), formatMB(p.totalBytes))
+                                         : tr("下载中 %1 · %2").arg(pctText, speed));
+                actionBtn->setText(tr("暂停"));
+                actionBtn->setEnabled(true);
+                deleteBtn->setEnabled(true);
+                break;
+            }
+            case ModelPackStatus::Installed:
+                statusLabel->setText(tr("已就绪 · %1").arg(formatMB(p.totalBytes)));
+                statusLabel->setStyleSheet(QStringLiteral("color:#2da44e;"));
+                actionBtn->setText(tr("已下载"));
+                actionBtn->setEnabled(false);
+                deleteBtn->setEnabled(true);
+                break;
+            }
+        };
+
+        applyProgress(m_downloader->packProgress(packId));
+
+        connect(actionBtn, &QPushButton::clicked, page, [this, packId] {
+            if (m_downloader->isDownloading(packId))
+                m_downloader->pause(packId);
+            else
+                m_downloader->start(packId);
+        });
+        connect(deleteBtn, &QPushButton::clicked, page, [this, packId] { m_downloader->removePack(packId); });
+        connect(m_downloader, &ModelDownloader::progressChanged, page,
+                [packId, applyProgress](const QString& id, const ModelPackProgress& p) {
+                    if (id == packId)
+                        applyProgress(p);
+                });
+    }
+
+    auto* offlineFooter = new QHBoxLayout;
+    auto* dictHint = new QLabel(
+        tr("已内置 6 万词条离线英汉词典（OCR 窗口划词即查）；下载模型包中断后自动保留断点续传。"), offline);
+    dictHint->setWordWrap(true);
+    dictHint->setStyleSheet(QStringLiteral("color:gray;"));
+    auto* openModelsDir = new QPushButton(tr("打开模型目录"), offline);
+    openModelsDir->setFocusPolicy(Qt::NoFocus);
+    connect(openModelsDir, &QPushButton::clicked, page, [] {
+        const QString dir = ModelDownloader::modelsRootDir();
+        QDir().mkpath(dir);
+        QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+    });
+    offlineFooter->addWidget(dictHint, 1);
+    offlineFooter->addWidget(openModelsDir);
+    offlineLayout->addLayout(offlineFooter);
+    layout->addWidget(offline);
 
     auto* online = new QGroupBox(tr("大模型 API"), page);
     auto* form = new QFormLayout(online);

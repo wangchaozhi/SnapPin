@@ -27,11 +27,12 @@ public:
     QPoint imagePos() const;
     void moveImageTo(const QPoint& globalTopLeft);
     void setStatus(const QString& text); // 常驻在图片中间的状态提示（正在翻译…），空表示不显示
-    // 换成译文图，记住原图；之后按 T 在原文和译文之间切换
+    // 换成译文图，记住原图；之后可用悬浮切换钮、按 T 切换，或按住 Alt 临时对比原文
     void showTranslation(const QImage& translated);
     bool hasTranslation() const { return !m_translated.isNull(); }
     QImage originalImage() const { return m_original; }
     void toggleTranslation();
+    void setShowingTranslation(bool show);
 
     // 鼠标穿透：点击直接落到下面的窗口，贴图只当参考图；穿透后只能从托盘菜单取消
     void setClickThrough(bool on);
@@ -59,8 +60,11 @@ protected:
     void mouseReleaseEvent(QMouseEvent*) override;
     void mouseDoubleClickEvent(QMouseEvent*) override;
     void wheelEvent(QWheelEvent*) override;
-    void keyPressEvent(QKeyEvent*) override;
-    void contextMenuEvent(QContextMenuEvent*) override;
+    void keyPressEvent(QKeyEvent* e) override;
+    void keyReleaseEvent(QKeyEvent* e) override;
+    void contextMenuEvent(QContextMenuEvent* e) override;
+    void enterEvent(QEnterEvent* e) override;
+    void leaveEvent(QEvent* e) override;
     void focusInEvent(QFocusEvent*) override;
     void focusOutEvent(QFocusEvent*) override;
 
@@ -74,6 +78,8 @@ private:
     void flip(bool horizontal);
     void updateView(); // 按旋转、翻转生成显示用的图，保持图片中心不动
     QRect imageRect() const;
+    QRectF translationPillRect() const;
+    void endPeekOriginal();
     void copyToClipboard();
     void save();
 
@@ -82,6 +88,10 @@ private:
     QImage m_original;   // 翻译前看到的图
     QImage m_translated; // 译文图，没翻译过为空
     bool m_showingTranslation = false;
+    bool m_peekingOriginal = false;
+    bool m_hovered = false;
+    bool m_pillPressed = false;
+    QPoint m_hoverPos;
     int m_rotation = 0; // 顺时针 90° 的次数
     bool m_flipH = false;
     bool m_flipV = false;
@@ -93,6 +103,8 @@ private:
     QString m_status;
     QTimer m_hintTimer;
     bool m_dragging = false;
+    bool m_moved = false;
+    QPoint m_pressGlobal;
     QPoint m_dragOffset;
     int m_wheelAccum = 0;
 };

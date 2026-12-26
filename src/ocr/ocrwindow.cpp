@@ -1,6 +1,7 @@
 #include "ocrwindow.h"
 
 #include "platform/platform.h"
+#include "translate/dictionary.h"
 #include "translate/translatetext.h"
 #include "translate/translator.h"
 
@@ -19,6 +20,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QTimer>
 #include <QToolButton>
@@ -105,13 +107,9 @@ OcrWindow::OcrWindow(Translator* translator)
 
     auto* buttons = m_buttons = new QHBoxLayout;
     if (m_translator) {
-        // 目标语言 + 翻译按钮；选过的目标语言下次还用
+        // 目标语言 + 翻译按钮；语言选项随“设置 → 翻译”里的引擎自动适配，选过的目标语言下次还用
         m_targetCombo = new QComboBox(this);
-        for (const TranslateLanguage& l : translateLanguages())
-            m_targetCombo->addItem(l.name, l.code);
         m_targetCombo->setToolTip(tr("翻译成"));
-        const int current = m_targetCombo->findData(Translator::targetLanguage());
-        m_targetCombo->setCurrentIndex(qMax(0, current));
         connect(m_targetCombo, &QComboBox::activated, this, [this] {
             Translator::setTargetLanguage(m_targetCombo->currentData().toString());
             if (m_translation && m_translation->isVisible())
@@ -127,9 +125,9 @@ OcrWindow::OcrWindow(Translator* translator)
                 translate();
         });
         addAction(translateAction);
-        m_translateButton->setToolTip(tr("用 %1 翻译（%2）")
-                                          .arg(m_translator->engineName(),
-                                               translateAction->shortcut().toString(QKeySequence::NativeText)));
+        m_translateShortcut = translateAction->shortcut().toString(QKeySequence::NativeText);
+        syncTranslateEngine();
+        connect(m_translator, &Translator::engineChanged, this, &OcrWindow::syncTranslateEngine);
         buttons->addWidget(m_targetCombo);
         buttons->addWidget(m_translateButton);
     }
@@ -210,6 +208,38 @@ OcrWindow::OcrWindow(Translator* translator)
     m_findBar->hide();
     m_edit->installEventFilter(this); // 文本框大小变了，面板跟着调整宽度
 
+    // 划词离线词典浮卡：选中单个英文单词时在光标附近显示音标与中文释义，点空白或按 Esc 自动收起
+    m_dictCard = new QFrame(this);
+    m_dictCard->setObjectName(QStringLiteral("dictCard"));
+    m_dictWord = new QLabel(m_dictCard);
+    QFont wordFont = m_dictWord->font();
+    wordFont.setBold(true);
+    m_dictWord->setFont(wordFont);
+    m_dictWord->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_dictPhonetic = new QLabel(m_dictCard);
+    m_dictPhonetic->setStyleSheet(QStringLiteral("color:gray;"));
+    m_dictBody = new QLabel(m_dictCard);
+    m_dictBody->setWordWrap(true);
+    m_dictBody->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    auto* dictClose = new QToolButton(m_dictCard);
+    dictClose->setText(QStringLiteral("✕"));
+    dictClose->setAutoRaise(true);
+    dictClose->setFocusPolicy(Qt::NoFocus);
+    connect(dictClose, &QToolButton::clicked, this, &OcrWindow::hideDictPopup);
+    auto* dictHeader = new QHBoxLayout;
+    dictHeader->setContentsMargins(0, 0, 0, 0);
+    dictHeader->setSpacing(8);
+    dictHeader->addWidget(m_dictWord);
+    dictHeader->addWidget(m_dictPhonetic, 1);
+    dictHeader->addWidget(dictClose);
+    auto* dictLayout = new QVBoxLayout(m_dictCard);
+    dictLayout->setContentsMargins(10, 8, 10, 8);
+    dictLayout->setSpacing(4);
+    dictLayout->addLayout(dictHeader);
+    dictLayout->addWidget(m_dictBody);
+    m_dictCard->hide();
+    connect(m_edit, &QPlainTextEdit::selectionChanged, this, [this] { updateDictPopup(m_edit); });
+
     auto* findAction = new QAction(this);
     findAction->setShortcut(QKeySequence::Find);
     connect(findAction, &QAction::triggered, this, [this] { showFindBar(false); });
@@ -274,6 +304,13 @@ void OcrWindow::applyColors()
         "#findPanel QToolButton:pressed, #findPanel QToolButton:checked { background: %6; }")
         .arg(glass ? rgba(base, 110) : pal.color(QPalette::Window).name(), rgba(text, 40),
              glass ? rgba(base, 150) : base.name(), highlight.name(), rgba(text, 25), rgba(highlight, 70)));
+    if (m_dictCard) {
+        m_dictCard->setStyleSheet(QStringLiteral(
+            "#dictCard { background: %1; border: 1px solid %2; border-radius: 10px; }"
+            "#dictCard QToolButton { background: transparent; border: none; border-radius: 6px; padding: 1px 5px; }"
+            "#dictCard QToolButton:hover { background: %3; }")
+            .arg(glass ? rgba(base, 220) : pal.color(QPalette::Window).name(), rgba(text, 45), rgba(text, 25)));
+    }
 }
 
 void OcrWindow::changeEvent(QEvent* e)
@@ -312,6 +349,7 @@ void OcrWindow::translate()
     if (!m_translation) {
         m_translation = new QPlainTextEdit(m_splitter);
         m_splitter->addWidget(m_translation);
+        connect(m_translation, &QPlainTextEdit::selectionChanged, this, [this] { updateDictPopup(m_translation); });
         applyColors();
         m_copyTranslationButton = new QPushButton(tr("复制译文"), this);
         connect(m_copyTranslationButton, &QPushButton::clicked, this, [this] {
@@ -602,10 +640,81 @@ void OcrWindow::mousePressEvent(QMouseEvent* e)
     QWidget::mousePressEvent(e);
 }
 
+void OcrWindow::syncTranslateEngine()
+{
+    if (!m_translator || !m_targetCombo || !m_translateButton)
+        return;
+    const QString desired = m_targetCombo->count() > 0 ? m_targetCombo->currentData().toString()
+                                                       : Translator::targetLanguage();
+    const QSignalBlocker block(m_targetCombo);
+    m_targetCombo->clear();
+    for (const TranslateLanguage& l : m_translator->supportedLanguages())
+        m_targetCombo->addItem(l.name, l.code);
+    const int idx = m_targetCombo->findData(desired);
+    m_targetCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+    m_translateButton->setToolTip(tr("用 %1 翻译（%2）").arg(m_translator->engineName(), m_translateShortcut));
+}
+
+void OcrWindow::updateDictPopup(QPlainTextEdit* source)
+{
+    if (!m_dictCard || !source)
+        return;
+    const QTextCursor c = source->textCursor();
+    const QString selected = c.selectedText();
+    if (selected.isEmpty() || selected.contains(QChar::ParagraphSeparator) || !Dictionary::isLookupWord(selected)) {
+        hideDictPopup();
+        return;
+    }
+    const DictEntry entry = Dictionary::instance().lookup(selected);
+    if (!entry.isValid()) {
+        hideDictPopup();
+        return;
+    }
+
+    const QString heading = (entry.query.compare(entry.word, Qt::CaseInsensitive) == 0)
+                                ? entry.word
+                                : QStringLiteral("%1 → %2").arg(entry.query, entry.word);
+    m_dictWord->setText(heading);
+    QString meta;
+    if (!entry.phonetic.isEmpty())
+        meta = QStringLiteral("/%1/").arg(entry.phonetic);
+    if (!entry.tag.isEmpty())
+        meta = meta.isEmpty() ? entry.tag : (meta + QStringLiteral("  ·  ") + entry.tag);
+    m_dictPhonetic->setText(meta);
+    m_dictBody->setText(entry.translation);
+
+    const int maxW = qBound(220, width() - 28, 360);
+    m_dictCard->setMaximumWidth(maxW);
+    m_dictCard->adjustSize();
+    const QSize cardSize = m_dictCard->sizeHint().boundedTo(QSize(maxW, qMax(120, height() / 2)));
+    m_dictCard->resize(cardSize);
+
+    // 定位在选中词下方；下方空间不够就放到上方
+    const QRect curRect = source->cursorRect(c);
+    const QPoint anchor = source->viewport()->mapTo(this, curRect.bottomLeft());
+    int x = qBound(8, anchor.x(), qMax(8, width() - cardSize.width() - 8));
+    int y = anchor.y() + 6;
+    if (y + cardSize.height() > height() - 8) {
+        const QPoint topAnchor = source->viewport()->mapTo(this, curRect.topLeft());
+        y = qMax(8, topAnchor.y() - cardSize.height() - 6);
+    }
+    m_dictCard->move(x, y);
+    m_dictCard->show();
+    m_dictCard->raise();
+}
+
+void OcrWindow::hideDictPopup()
+{
+    if (m_dictCard)
+        m_dictCard->hide();
+}
+
 void OcrWindow::keyPressEvent(QKeyEvent* e)
 {
     if (e->key() == Qt::Key_Escape) {
-        if (m_findBar->isVisible())
+        if (m_dictCard && m_dictCard->isVisible())
+            hideDictPopup();
+        else if (m_findBar->isVisible())
             hideFindBar();
         else
             close();

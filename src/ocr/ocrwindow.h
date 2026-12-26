@@ -48,6 +48,9 @@ private:
     void replaceOne();
     void replaceAll();
     void updateMatches(); // 高亮所有匹配并显示数量
+    void syncTranslateEngine(); // 按当前翻译引擎刷新目标语言下拉列表与提示
+    void updateDictPopup(QPlainTextEdit* source);
+    void hideDictPopup();
 
     TitleBarMode m_titleMode = TitleBarMode::Native;
     QWidget* m_titleBar = nullptr; // 窗口自己画的标题行（macOS、Linux）；否则为空
@@ -69,6 +72,11 @@ private:
     QPushButton* m_translateButton = nullptr;
     QPushButton* m_copyTranslationButton = nullptr;
     int m_translateRequest = 0; // 只采用最近一次翻译的结果
+    QFrame* m_dictCard = nullptr; // 划词查词浮卡
+    QLabel* m_dictWord = nullptr;
+    QLabel* m_dictPhonetic = nullptr;
+    QLabel* m_dictBody = nullptr;
     QString m_findHint;
+    QString m_translateShortcut;
     bool m_glass = false; // 背景是系统毛玻璃
 };

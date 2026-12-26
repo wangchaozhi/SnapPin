@@ -16,10 +16,13 @@
 #include <memory>
 
 namespace {
-constexpr int kTimeoutMs = 20 * 1000;
+constexpr int kTimeoutMs = 30 * 1000;
 constexpr int kModelsTimeoutMs = 15 * 1000;
 constexpr int kMaxRetries = 2;
 constexpr int kRetryDelayMs = 500;
+constexpr int kMaxBatchItems = 15;
+constexpr int kMaxBatchChars = 1200;
+constexpr int kMaxConcurrentBatches = 4;
 
 bool isLocalHost(const QString& host)
 {
@@ -313,7 +316,92 @@ void OpenAiEngine::translate(const QStringList& texts, const QString& target, Ca
 void OpenAiEngine::translate(const QStringList& texts, const QString& target, QObject* context, Callback onDone)
 {
     const QString apiKey = readApiKeyFor(m_baseUrl, true);
-    sendRequest(texts, target, apiKey, 0, true, QPointer<QObject>(context), context != nullptr, std::move(onDone));
+    const QPointer<QObject> guard(context);
+    const bool hasContext = context != nullptr;
+
+    // 拆分成小批并发翻译：既把大图翻译提速 3~4 倍，也避免单次超长 JSON 数组触发超时或漏项
+    QList<QList<int>> batches;
+    QList<int> current;
+    int currentChars = 0;
+    for (int i = 0; i < texts.size(); ++i) {
+        if (!needsTranslation(texts[i], target))
+            continue; // 纯数字、符号、时间标签或已属目标语言直接保留原文，不发给大模型
+        const int len = int(texts[i].size());
+        if (!current.isEmpty() && (current.size() >= kMaxBatchItems || currentChars + len > kMaxBatchChars)) {
+            batches.append(current);
+            current.clear();
+            currentChars = 0;
+        }
+        current.append(i);
+        currentChars += len;
+    }
+    if (!current.isEmpty())
+        batches.append(current);
+
+    if (batches.isEmpty()) {
+        onDone(texts, QString());
+        return;
+    }
+    if (batches.size() == 1 && batches.first().size() == texts.size()) {
+        sendRequest(texts, target, apiKey, 0, true, guard, hasContext, std::move(onDone));
+        return;
+    }
+
+    struct BatchState {
+        QStringList results;
+        QList<QList<int>> batches;
+        int nextBatch = 0;
+        int remaining = 0;
+        bool finished = false;
+        Callback onDone;
+    };
+    auto state = std::make_shared<BatchState>();
+    state->results = texts;
+    state->batches = std::move(batches);
+    state->remaining = int(state->batches.size());
+    state->onDone = std::move(onDone);
+
+    if (hasContext && context) {
+        connect(context, &QObject::destroyed, this, [state] { state->finished = true; });
+    }
+
+    auto launchNext = std::make_shared<std::function<void()>>();
+    std::weak_ptr<std::function<void()>> weakLaunch(launchNext);
+    *launchNext = [this, state, target, apiKey, guard, hasContext, weakLaunch] {
+        if (state->finished || (hasContext && !guard) || state->nextBatch >= state->batches.size())
+            return;
+        auto self = weakLaunch.lock();
+        if (!self)
+            return;
+        const int batchIdx = state->nextBatch++;
+        const QList<int> indices = state->batches[batchIdx];
+        QStringList subTexts;
+        subTexts.reserve(indices.size());
+        for (int idx : indices)
+            subTexts << state->results[idx];
+        sendRequest(subTexts, target, apiKey, 0, true, guard, hasContext,
+                    [state, indices, guard, hasContext, self](const QStringList& out, const QString& error) {
+                        if (state->finished || (hasContext && !guard))
+                            return;
+                        if (!error.isEmpty() || out.size() != indices.size()) {
+                            state->finished = true;
+                            state->onDone({}, error.isEmpty() ? tr("翻译服务返回的内容无法解析") : error);
+                            return;
+                        }
+                        for (int k = 0; k < indices.size(); ++k)
+                            state->results[indices[k]] = out[k];
+                        if (--state->remaining == 0) {
+                            state->finished = true;
+                            state->onDone(state->results, QString());
+                            return;
+                        }
+                        (*self)();
+                    });
+    };
+
+    const int initial = qMin(kMaxConcurrentBatches, int(state->batches.size()));
+    for (int i = 0; i < initial; ++i)
+        (*launchNext)();
 }
 
 void OpenAiEngine::sendRequest(const QStringList& texts, const QString& target, const QString& apiKey, int attempt,

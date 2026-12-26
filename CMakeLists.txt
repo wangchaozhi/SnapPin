@@ -40,6 +40,7 @@ set(CORE_SOURCES
     src/app/actionregistry.h src/app/actionregistry.cpp
     src/app/i18n.h src/app/i18n.cpp
     resources/i18n/i18n.qrc
+    resources/dict/dict.qrc
     src/app/imageutil.h src/app/imageutil.cpp
     src/app/appsettings.h src/app/appsettings.cpp
     src/app/permissiondialog.h src/app/permissiondialog.cpp
@@ -68,6 +69,10 @@ set(CORE_SOURCES
     src/ocr/textrecognizer.h src/ocr/textrecognizer.cpp
     src/pin/pinmanager.h src/pin/pinmanager.cpp
     src/translate/translationengine.h
+    src/translate/dictionary.h src/translate/dictionary.cpp
+    src/translate/modeldownloader.h src/translate/modeldownloader.cpp
+    src/translate/marianmt.h src/translate/marianmt.cpp
+    src/translate/localengine.h src/translate/localengine.cpp
     src/translate/openaiengine.h src/translate/openaiengine.cpp
     src/translate/translator.h src/translate/translator.cpp
     src/translate/overlayrender.h src/translate/overlayrender.cpp
@@ -314,6 +319,14 @@ if(SNAPPIN_BUILD_TESTS)
     target_include_directories(i18n_test PRIVATE src)
     target_link_libraries(i18n_test PRIVATE Qt6::Core)
     add_test(NAME i18n COMMAND i18n_test)
+    qt_add_executable(dictionary_test tests/dictionary_test.cpp src/translate/dictionary.cpp resources/dict/dict.qrc)
+    target_include_directories(dictionary_test PRIVATE src)
+    target_link_libraries(dictionary_test PRIVATE Qt6::Core)
+    add_test(NAME dictionary COMMAND dictionary_test)
+    qt_add_executable(modeldownloader_test tests/modeldownloader_test.cpp src/translate/modeldownloader.cpp)
+    target_include_directories(modeldownloader_test PRIVATE src)
+    target_link_libraries(modeldownloader_test PRIVATE Qt6::Network)
+    add_test(NAME modeldownloader COMMAND modeldownloader_test)
 endif()
 
 if(WIN32)

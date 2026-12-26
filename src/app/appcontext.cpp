@@ -447,18 +447,16 @@ void AppContext::recognizeText(const QImage& image)
     m_ocr->recognize(image, window, [window](const OcrResult& r) { window->setResult(r); });
 }
 
-void AppContext::translatePin(PinWindow* pin, bool closeOnFail)
+void AppContext::translatePin(PinWindow* pin, bool /*closeOnFail*/)
 {
     // 原文在 m_original 里时（重新翻译）用原文，不翻译译文
     const QImage image = pin->hasTranslation() ? pin->originalImage() : pin->image();
     pin->setStatus(tr("正在识别文字…"));
     QPointer<PinWindow> safePin(pin);
-    auto fail = [this, closeOnFail](const QPointer<PinWindow>& pin, const QString& message) {
-        if (pin) {
-            pin->setStatus(QString());
-            if (closeOnFail)
-                pin->close();
-        }
+    auto fail = [this](const QPointer<PinWindow>& pin, const QString& message) {
+        // 失败时保留贴图并把具体错误直接显示在图上（避免窗口突然消失像闪退，且 macOS 未开通知权限时也能看到原因）
+        if (pin)
+            pin->setStatus(message + tr("\n按 T 重试 · 双击关闭"));
         m_tray->showMessage(tr("翻译"), message, QSystemTrayIcon::Warning, 4000);
     };
     m_ocr->recognize(image, pin, [this, safePin, image, fail](const OcrResult& r) {
@@ -466,7 +464,7 @@ void AppContext::translatePin(PinWindow* pin, bool closeOnFail)
             return;
         if (!r.error.isEmpty())
             return fail(safePin, r.error);
-        const QList<TextBlock> blocks = groupTextBlocks(r.fragments);
+        const QList<TextBlock> blocks = groupTextBlocks(r.fragments, image);
         if (blocks.isEmpty())
             return fail(safePin, tr("没有识别到文字"));
         QStringList texts;

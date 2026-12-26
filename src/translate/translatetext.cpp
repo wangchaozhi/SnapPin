@@ -6,6 +6,7 @@
 #include <QMap>
 #include <QObject>
 #include <QRegularExpression>
+#include <QtMath>
 #include <algorithm>
 #include <numeric>
 
@@ -28,6 +29,95 @@ int findRoot(QList<int>& parent, int i)
     while (parent[i] != i)
         i = parent[i] = parent[parent[i]];
     return i;
+}
+
+int rgbDist(QRgb a, QRgb b)
+{
+    return qAbs(qRed(a) - qRed(b)) + qAbs(qGreen(a) - qGreen(b)) + qAbs(qBlue(a) - qBlue(b));
+}
+
+// 片段内部多数像素的背景色（文字墨水通常只占 10%~25%，取各通道中位数即可准确命中所在行的底色）
+QRgb sampleFragmentBg(const QImage& img, const QRectF& box)
+{
+    QRect r = box.toAlignedRect().intersected(img.rect());
+    if (r.isEmpty())
+        return qRgb(0, 0, 0);
+    if (r.height() >= 8)
+        r.adjust(0, 2, 0, -2);
+    const int stepX = qMax(1, r.width() / 24);
+    const int stepY = qMax(1, r.height() / 8);
+    QList<int> rs, gs, bs;
+    for (int y = r.top(); y <= r.bottom(); y += stepY) {
+        const auto* row = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+        for (int x = r.left(); x <= r.right(); x += stepX) {
+            const QRgb p = row[x];
+            rs << qRed(p);
+            gs << qGreen(p);
+            bs << qBlue(p);
+        }
+    }
+    if (rs.isEmpty())
+        return qRgb(0, 0, 0);
+    auto mid = [](QList<int>& v) {
+        std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+        return v[v.size() / 2];
+    };
+    return qRgb(mid(rs), mid(gs), mid(bs));
+}
+
+// 检查左右两个片段之间的空隙里是否存在明显的纵向分隔线或跨面板底色跳变
+bool hasVerticalDividerBetween(const QImage& img, const QRectF& leftBox, const QRectF& rightBox, QRgb bg)
+{
+    const int x0 = qMax(0, qCeil(leftBox.right()) + 1);
+    const int x1 = qMin(img.width() - 1, qFloor(rightBox.left()) - 1);
+    const int y0 = qMax(0, qRound(qMin(leftBox.top(), rightBox.top())) - 2);
+    const int y1 = qMin(img.height() - 1, qRound(qMax(leftBox.bottom(), rightBox.bottom())) + 2);
+    if (x1 < x0 || y1 - y0 < 4)
+        return false;
+    const int spanH = y1 - y0 + 1;
+    for (int x = x0; x <= x1; ++x) {
+        int diff = 0;
+        for (int y = y0; y <= y1; ++y) {
+            const QRgb p = reinterpret_cast<const QRgb*>(img.constScanLine(y))[x];
+            if (rgbDist(p, bg) > 20)
+                ++diff;
+        }
+        if (diff * 10 >= spanH * 6)
+            return true;
+    }
+    return false;
+}
+
+// 检查上下两行之间的空隙里是否存在明显的横向分隔线
+bool hasHorizontalDividerBetween(const QImage& img, const QRectF& upperBox, const QRectF& lowerBox, QRgb bg)
+{
+    const int y0 = qMax(0, qCeil(upperBox.bottom()) + 1);
+    const int y1 = qMin(img.height() - 1, qFloor(lowerBox.top()) - 1);
+    const int x0 = qMax(0, qRound(qMax(upperBox.left(), lowerBox.left())));
+    const int x1 = qMin(img.width() - 1, qRound(qMin(upperBox.right(), lowerBox.right())));
+    if (y1 < y0 || x1 - x0 < 8)
+        return false;
+    const int spanW = x1 - x0 + 1;
+    const int step = qMax(1, spanW / 40);
+    for (int y = y0; y <= y1; ++y) {
+        const auto* row = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+        int total = 0;
+        int diff = 0;
+        for (int x = x0; x <= x1; x += step) {
+            ++total;
+            if (rgbDist(row[x], bg) > 20)
+                ++diff;
+        }
+        if (total > 0 && diff * 10 >= total * 6)
+            return true;
+    }
+    return false;
+}
+
+bool startsWithListMarker(const QString& s)
+{
+    static const QRegularExpression kListRe(QStringLiteral("^(\\d+[\\.、\\)]\\s*|[•·\\-\\*▪▸]\\s+)"));
+    return kListRe.match(s).hasMatch();
 }
 
 } // namespace
@@ -74,6 +164,49 @@ QString resolveTargetLanguage(const QString& target, const QString& text)
     return letters > 0 && han * 10 >= letters * 3 ? QStringLiteral("en") : QStringLiteral("zh-Hans");
 }
 
+bool needsTranslation(const QString& text, const QString& targetLanguage)
+{
+    const QString s = text.trimmed();
+    if (s.isEmpty())
+        return false;
+
+    int letters = 0;
+    int han = 0;
+    int nonAsciiLetters = 0;
+    int nonCjkLetters = 0;
+    for (QChar c : s) {
+        if (!c.isLetter())
+            continue;
+        ++letters;
+        if (isHan(c))
+            ++han;
+        if (c.unicode() > 0x7F)
+            ++nonAsciiLetters;
+        if (!isCjk(c))
+            ++nonCjkLetters;
+    }
+    if (letters == 0)
+        return false; // 纯数字、符号、行号（如 "24"、"+10"、"+2-1"）
+
+    // 短时间/单位标签（如 "1d"、"7d"、"13d"、"33s"、"2m"、"40px"）无需翻译
+    static const QRegularExpression kShortUnitRe(QStringLiteral("^\\d+(?:\\.\\d+)?[A-Za-z]{1,2}$"));
+    if (kShortUnitRe.match(s).hasMatch())
+        return false;
+
+    // 不含空格的纯 ASCII 网址或路径（如 "antigravity.google/i18n"、"/Users/..."）无需翻译
+    if (nonAsciiLetters == 0 && !s.contains(QLatin1Char(' '))
+        && (s.contains(QLatin1String("://")) || s.startsWith(QLatin1Char('/'))
+            || (s.contains(QLatin1Char('/')) && s.contains(QLatin1Char('.'))))) {
+        return false;
+    }
+
+    if (targetLanguage == QLatin1String("en"))
+        return nonAsciiLetters > 0; // 纯 ASCII 英文/代码无需再译成英文
+    if (targetLanguage == QLatin1String("zh-Hans") || targetLanguage == QLatin1String("zh-Hant"))
+        return nonCjkLetters > 0 || han == 0; // 纯中文无需再译成中文
+    return true;
+}
+
 QString joinLines(const QStringList& lines)
 {
     QString out;
@@ -96,7 +229,7 @@ QString joinLines(const QStringList& lines)
     return out;
 }
 
-QList<TextBlock> groupTextBlocks(const QList<OcrFragment>& input)
+QList<TextBlock> groupTextBlocks(const QList<OcrFragment>& input, const QImage& image)
 {
     QList<OcrFragment> frags;
     for (const OcrFragment& f : input) {
@@ -108,6 +241,18 @@ QList<TextBlock> groupTextBlocks(const QList<OcrFragment>& input)
     std::iota(parent.begin(), parent.end(), 0);
     auto unite = [&](int a, int b) { parent[findRoot(parent, a)] = findRoot(parent, b); };
 
+    const bool hasImg = !image.isNull();
+    QImage src;
+    QList<QRgb> fragBg;
+    if (hasImg) {
+        src = (image.format() == QImage::Format_RGB32 || image.format() == QImage::Format_ARGB32)
+                  ? image
+                  : image.convertToFormat(QImage::Format_ARGB32);
+        fragBg.reserve(n);
+        for (const OcrFragment& f : frags)
+            fragBg.append(sampleFragmentBg(src, f.box));
+    }
+
     for (int i = 0; i < n; ++i) {
         const QRectF a = frags[i].box;
         for (int j = i + 1; j < n; ++j) {
@@ -116,30 +261,42 @@ QList<TextBlock> groupTextBlocks(const QList<OcrFragment>& input)
             const qreal hMax = qMax(a.height(), b.height());
             if (hMax > h * 1.5) // 字号差得多（标题和正文）不合并
                 continue;
+            // 背景色明显不同的区域（如红绿 diff 行、高亮选中项、按钮、不同侧栏）绝不合并
+            if (hasImg && rgbDist(fragBg[i], fragBg[j]) > 35)
+                continue;
             const qreal vOverlap = qMin(a.bottom(), b.bottom()) - qMax(a.top(), b.top());
             const qreal hGap = qMax(a.left(), b.left()) - qMin(a.right(), b.right());
             const qreal hOverlap = -hGap;
             if (vOverlap > 0.5 * h) {
-                // 同一行：靠得近的片段是一句话被检测切开了
-                if (hGap < 1.2 * h)
-                    unite(i, j);
+                // 同一行：靠得近的片段是一句话被检测切开了；收紧间距并检测纵向分隔线，避免跨侧栏/分栏合并
+                if (hGap < 0.75 * h) {
+                    const QRectF& leftB = a.left() < b.left() ? a : b;
+                    const QRectF& rightB = a.left() < b.left() ? b : a;
+                    if (!hasImg || !hasVerticalDividerBetween(src, leftB, rightB, fragBg[i]))
+                        unite(i, j);
+                }
             } else {
-                // 上下相邻的两行，只有像是同一段话折行时才合并：行距小、左边对齐、上一行排满了
-                // 且没有在句末结束。界面截图里更常见的是一行一项的列表，宁可不合并
+                // 上下相邻的两行，只有像是同一段话折行时才合并：行距小、左边对齐（或编号列表悬挂缩进）、
+                // 上一行排满了且没有在句末结束。界面截图里更常见的是一行一项的列表，宁可不合并
                 const OcrFragment& upper = a.top() < b.top() ? frags[i] : frags[j];
                 const OcrFragment& lower = a.top() < b.top() ? frags[j] : frags[i];
                 const qreal vGap = lower.box.top() - upper.box.bottom();
                 const QString tail = upper.text.trimmed();
                 const bool sentenceEnd = !tail.isEmpty() && QStringLiteral(".!?:;。！？：；").contains(tail.back());
-                // 折行的上一行足够长：中文至少 8 个字，其他文字至少 20 个字符；下一行大写字母开头多半是新的一项
+                // 折行的上一行足够长：中文至少 12 个字，其他文字至少 28 个字符；避免侧边栏短标题被误合并
                 const qsizetype han = std::count_if(tail.cbegin(), tail.cend(), isCjk);
-                const bool longLine = han >= 8 || tail.size() >= 20;
+                const bool longLine = han >= 12 || tail.size() >= 28;
                 const QString head = lower.text.trimmed();
-                const bool newItem = !head.isEmpty() && head.front().isUpper() && !tail.endsWith(QLatin1Char(','))
-                                     && !tail.endsWith(QLatin1Char('-'));
-                if (vGap < 0.6 * h && vGap > -0.5 * h && qAbs(upper.box.left() - lower.box.left()) < 0.6 * h
+                const bool newItem = (!head.isEmpty() && head.front().isUpper() && !tail.endsWith(QLatin1Char(','))
+                                      && !tail.endsWith(QLatin1Char('-')))
+                                     || startsWithListMarker(head);
+                const qreal leftDiff = lower.box.left() - upper.box.left();
+                const bool leftAligned = qAbs(leftDiff) < 0.6 * h
+                                         || (startsWithListMarker(tail) && leftDiff >= 0 && leftDiff <= 2.2 * h);
+                if (vGap < 0.6 * h && vGap > -0.5 * h && leftAligned
                     && upper.box.width() >= 0.9 * qMax(upper.box.width(), lower.box.width()) && !sentenceEnd
-                    && longLine && !newItem && hOverlap > 0)
+                    && longLine && !newItem && hOverlap > 0
+                    && (!hasImg || !hasHorizontalDividerBetween(src, upper.box, lower.box, fragBg[i])))
                     unite(i, j);
             }
         }

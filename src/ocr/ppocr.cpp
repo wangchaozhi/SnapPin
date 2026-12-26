@@ -20,7 +20,7 @@ constexpr float kDetThresh = 0.3f;    // 概率图二值化阈值
 constexpr float kBoxThresh = 0.5f;    // 文字框平均概率低于它丢弃
 constexpr float kUnclipRatio = 1.6f;  // 检测框外扩比例（模型输出的区域比文字小）
 constexpr int kDetMinSide = 736;      // 短边放大到这个尺寸再检测，截图里的小字也能检出
-constexpr int kDetMaxSide = 4096;      // 限制内存占用（Retina 全屏截图 3840 宽，不缩小）
+constexpr int kDetMaxSide = 1600;     // 长边上限：Retina 大图缩小后再做框检测（识别裁剪仍用原图），大幅降耗时与内存峰值
 constexpr int kMaxBoxes = 1000;
 constexpr int kRecHeight = 48;
 constexpr int kRecMinWidth = 320;
@@ -168,6 +168,9 @@ bool PpOcrEngine::load(QString* error)
         Ort::SessionOptions options;
         options.SetIntraOpNumThreads(std::clamp(QThread::idealThreadCount() / 2, 1, 4));
         options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+        // 检测和识别输入尺寸都是动态变化的，关闭固定形状内存规划和常驻内存池避免多批不同宽度后内存飙到 1GB+
+        options.DisableMemPattern();
+        options.DisableCpuMemArena();
         const QString modelDir = findModelDir();
         if (modelDir.isEmpty()) {
             *error = QStringLiteral("找不到文字识别模型");

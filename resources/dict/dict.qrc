@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/dict">
+        <file>ecdict.bin</file>
+    </qresource>
+</RCC>

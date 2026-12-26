@@ -27,6 +27,7 @@ PinWindow::PinWindow(const QImage& image)
     setAttribute(Qt::WA_DeleteOnClose);
     setAttribute(Qt::WA_TranslucentBackground); // 阴影区域透明
     setFocusPolicy(Qt::StrongFocus);
+    setMouseTracking(true);
     setupFloatingWindow(this, FloatingLayer::Pin);
     m_hintTimer.setSingleShot(true);
     m_hintTimer.setInterval(kHintMs);
@@ -37,6 +38,8 @@ PinWindow::PinWindow(const QImage& image)
 void PinWindow::setImage(const QImage& image)
 {
     m_original = m_translated = QImage(); // 内容换了，之前的译文不再对应
+    m_showingTranslation = false;
+    m_peekingOriginal = false;
     applyImage(image);
 }
 
@@ -46,16 +49,56 @@ void PinWindow::showTranslation(const QImage& translated)
         m_original = m_view;
     m_translated = translated;
     m_showingTranslation = true;
+    m_peekingOriginal = false;
     applyImage(translated);
+}
+
+void PinWindow::setShowingTranslation(bool show)
+{
+    if (!hasTranslation())
+        return;
+    m_peekingOriginal = false;
+    if (m_showingTranslation == show)
+        return;
+    m_showingTranslation = show;
+    m_source = m_showingTranslation ? m_translated : m_original;
+    updateView();
+    showHint(m_showingTranslation ? tr("译文") : tr("原文"));
 }
 
 void PinWindow::toggleTranslation()
 {
     if (!hasTranslation())
         return;
-    m_showingTranslation = !m_showingTranslation;
-    applyImage(m_showingTranslation ? m_translated : m_original);
-    showHint(m_showingTranslation ? tr("译文") : tr("原文"));
+    setShowingTranslation(!m_showingTranslation);
+}
+
+void PinWindow::endPeekOriginal()
+{
+    if (!m_peekingOriginal)
+        return;
+    m_peekingOriginal = false;
+    if (hasTranslation() && m_showingTranslation) {
+        m_source = m_translated;
+        updateView();
+    }
+}
+
+QRectF PinWindow::translationPillRect() const
+{
+    if (!hasTranslation() || !m_hovered || m_thumbnail || clickThrough() || !m_status.isEmpty())
+        return QRectF();
+    const QRect img = imageRect();
+    QFont f = font();
+    f.setPixelSize(12);
+    const QFontMetricsF fm(f);
+    const qreal segW = qMax<qreal>(38.0, qMax(fm.horizontalAdvance(tr("原文")), fm.horizontalAdvance(tr("译文"))) + 16.0);
+    const qreal pillW = segW * 2.0 + 4.0;
+    const qreal pillH = 24.0;
+    constexpr qreal kMargin = 8.0;
+    if (img.width() < pillW + kMargin * 2 || img.height() < pillH + kMargin * 2)
+        return QRectF();
+    return QRectF(img.right() + 1 - kMargin - pillW, img.bottom() + 1 - kMargin - pillH, pillW, pillH);
 }
 
 void PinWindow::applyImage(const QImage& image)
@@ -167,53 +210,132 @@ void PinWindow::paintEvent(QPaintEvent*)
         p.setPen(hasFocus() ? QColor(0, 120, 255, 200) : QColor(0, 0, 0, 50));
     p.drawRect(img.adjusted(0, 0, -1, -1));
 
-    // 缩放比例 / 不透明度的临时提示优先，其次是“正在翻译”这类常驻状态
+    // 鼠标移入已翻译贴图时在右下角浮出半透明「原文 | 译文」切换胶囊（不写入图片，移出即消失）
+    const QRectF pill = translationPillRect();
+    if (!pill.isEmpty()) {
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(QColor(255, 255, 255, 48), 1.0));
+        p.setBrush(QColor(22, 24, 28, 195));
+        p.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), pill.height() / 2.0, pill.height() / 2.0);
+
+        const QRectF inner = pill.adjusted(2.0, 2.0, -2.0, -2.0);
+        const QRectF origRect(inner.left(), inner.top(), inner.width() / 2.0, inner.height());
+        const QRectF transRect(inner.left() + inner.width() / 2.0, inner.top(), inner.width() / 2.0, inner.height());
+        const bool showingTrans = m_showingTranslation && !m_peekingOriginal;
+        const QRectF activeRect = showingTrans ? transRect : origRect;
+        const QRectF inactiveRect = showingTrans ? origRect : transRect;
+
+        if (inactiveRect.contains(m_hoverPos)) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(255, 255, 255, 36));
+            p.drawRoundedRect(inactiveRect, inactiveRect.height() / 2.0, inactiveRect.height() / 2.0);
+        }
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(255, 255, 255, 235));
+        p.drawRoundedRect(activeRect, activeRect.height() / 2.0, activeRect.height() / 2.0);
+
+        QFont pillFont = font();
+        pillFont.setPixelSize(12);
+        pillFont.setWeight(showingTrans ? QFont::Normal : QFont::DemiBold);
+        p.setFont(pillFont);
+        p.setPen(showingTrans ? QColor(255, 255, 255, 200) : QColor(20, 22, 26));
+        p.drawText(origRect, Qt::AlignCenter, tr("原文"));
+
+        pillFont.setWeight(showingTrans ? QFont::DemiBold : QFont::Normal);
+        p.setFont(pillFont);
+        p.setPen(showingTrans ? QColor(20, 22, 26) : QColor(255, 255, 255, 200));
+        p.drawText(transRect, Qt::AlignCenter, tr("译文"));
+    }
+
+    // 缩放比例 / 不透明度的临时提示优先，其次是“正在翻译”或报错这类常驻状态（过长时自动换行）
     const QString hint = m_hintTimer.isActive() ? m_hint : m_status;
     if (!hint.isEmpty()) {
         p.setRenderHint(QPainter::Antialiasing);
         const QFontMetrics fm(font());
-        QRectF box(0, 0, fm.horizontalAdvance(hint) + 16, fm.height() + 8);
+        const int maxTextW = qMax(120, img.width() - 32);
+        const QRect textRect = fm.boundingRect(QRect(0, 0, maxTextW, 0), Qt::AlignCenter | Qt::TextWordWrap, hint);
+        QRectF box(0, 0, qMin<qreal>(textRect.width() + 20, img.width() - 12), textRect.height() + 12);
         box.moveCenter(QRectF(img).center());
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0, 0, 0, 160));
-        p.drawRoundedRect(box, 4, 4);
+        p.setBrush(QColor(0, 0, 0, 185));
+        p.drawRoundedRect(box, 6, 6);
         p.setPen(Qt::white);
-        p.drawText(box, Qt::AlignCenter, hint);
+        p.drawText(box.adjusted(8, 4, -8, -4), Qt::AlignCenter | Qt::TextWordWrap, hint);
     }
 }
 
 void PinWindow::mousePressEvent(QMouseEvent* e)
 {
     if (e->button() == Qt::LeftButton) {
+        if (translationPillRect().contains(e->position())) {
+            m_pillPressed = true;
+            m_dragging = false;
+            return;
+        }
+        m_pillPressed = false;
         m_dragging = true;
-        m_dragOffset = e->globalPosition().toPoint() - pos();
+        m_moved = false;
+        m_pressGlobal = e->globalPosition().toPoint();
+        m_dragOffset = m_pressGlobal - pos();
     }
 }
 
 void PinWindow::mouseMoveEvent(QMouseEvent* e)
 {
-    if (!m_dragging)
+    m_hoverPos = e->position().toPoint();
+    if (!m_dragging) {
+        const QRectF pill = translationPillRect();
+        if (!pill.isEmpty()) {
+            setCursor(pill.contains(e->position()) ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            update();
+        } else if (cursor().shape() != Qt::ArrowCursor) {
+            unsetCursor();
+        }
         return;
+    }
+    const QPoint globalPos = e->globalPosition().toPoint();
+    if (!m_moved) {
+        if ((globalPos - m_pressGlobal).manhattanLength() <= 4)
+            return;
+        m_moved = true;
+    }
     if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
         // Wayland 不允许程序自己摆放窗口，交给合成器拖动（放在移动时而不是按下时，双击关闭才不受影响）
         m_dragging = false;
         windowHandle()->startSystemMove();
         return;
     }
-    move(e->globalPosition().toPoint() - m_dragOffset);
+    move(globalPos - m_dragOffset);
 }
 
 void PinWindow::mouseReleaseEvent(QMouseEvent* e)
 {
-    if (e->button() == Qt::LeftButton)
+    if (e->button() == Qt::LeftButton) {
+        if (m_pillPressed) {
+            m_pillPressed = false;
+            const QRectF pill = translationPillRect();
+            if (pill.contains(e->position())) {
+                const bool clickedTrans = e->position().x() >= pill.center().x();
+                setShowingTranslation(clickedTrans);
+            }
+            return;
+        }
         m_dragging = false;
+    }
 }
 
 void PinWindow::mouseDoubleClickEvent(QMouseEvent* e)
 {
     if (e->button() != Qt::LeftButton)
         return;
+    if (translationPillRect().contains(e->position())) {
+        // 连续点击切换胶囊不触发双击关闭
+        const bool clickedTrans = e->position().x() >= translationPillRect().center().x();
+        setShowingTranslation(clickedTrans);
+        return;
+    }
     m_dragging = false;
+    m_moved = true;
     if (e->modifiers() & Qt::ShiftModifier) // Shift+双击：缩略图 / 还原
         toggleThumbnail();
     else
@@ -352,8 +474,40 @@ void PinWindow::keyPressEvent(QKeyEvent* e)
         emit ocrRequested();
     else if (e->key() == Qt::Key_T && !ctrl)
         hasTranslation() ? toggleTranslation() : emit translateRequested();
-    else
+    else if (e->key() == Qt::Key_Alt && !e->isAutoRepeat() && hasTranslation() && m_showingTranslation
+             && !m_peekingOriginal) {
+        // 按住 Alt/Option 临时对照原文，松手自动恢复译文
+        m_peekingOriginal = true;
+        m_source = m_original;
+        updateView();
+    } else
         QWidget::keyPressEvent(e);
+}
+
+void PinWindow::keyReleaseEvent(QKeyEvent* e)
+{
+    if (e->key() == Qt::Key_Alt && !e->isAutoRepeat())
+        endPeekOriginal();
+    QWidget::keyReleaseEvent(e);
+}
+
+void PinWindow::enterEvent(QEnterEvent* e)
+{
+    m_hovered = true;
+    m_hoverPos = e->position().toPoint();
+    if (hasTranslation())
+        update();
+    QWidget::enterEvent(e);
+}
+
+void PinWindow::leaveEvent(QEvent* e)
+{
+    m_hovered = false;
+    m_pillPressed = false;
+    unsetCursor();
+    if (hasTranslation())
+        update();
+    QWidget::leaveEvent(e);
 }
 
 void PinWindow::contextMenuEvent(QContextMenuEvent* e)
@@ -407,6 +561,7 @@ void PinWindow::focusInEvent(QFocusEvent*)
 
 void PinWindow::focusOutEvent(QFocusEvent*)
 {
+    endPeekOriginal();
     update();
 }
 

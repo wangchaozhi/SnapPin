@@ -39,22 +39,31 @@ inline QRgb pixelAt(const QImage& img, int x, int y)
     return reinterpret_cast<const QRgb*>(img.constScanLine(y))[x];
 }
 
-// 背景色：段落外框外面一圈像素的中位数（文字以外的大多数像素）；img 为 ARGB32/RGB32
+// 背景色：优先取文字框内部（上下略微内缩避开紧邻行，文字墨水仅占少数像素）各通道中位数，
+// 避免紧贴的红/绿 diff 行或按钮被框外 2px 的相邻区域底色污染
 QRgb backgroundColor(const QImage& img, const QRect& box)
 {
-    const QRect ring = box.adjusted(-2, -2, 2, 2).intersected(img.rect());
-    if (ring.isEmpty())
+    QRect inner = box.intersected(img.rect());
+    if (inner.isEmpty())
         return qRgb(255, 255, 255);
+    if (inner.height() >= 8)
+        inner.adjust(0, 2, 0, -2);
+    const int stepX = qMax(1, inner.width() / 32);
+    const int stepY = qMax(1, inner.height() / 8);
     QList<QRgb> pixels;
-    pixels.reserve(2 * (ring.width() + ring.height()));
-    const auto* topRow = reinterpret_cast<const QRgb*>(img.constScanLine(ring.top()));
-    const auto* botRow = reinterpret_cast<const QRgb*>(img.constScanLine(ring.bottom()));
-    for (int x = ring.left(); x <= ring.right(); ++x)
-        pixels << topRow[x] << botRow[x];
-    for (int y = ring.top() + 1; y < ring.bottom(); ++y) {
+    pixels.reserve(32 * 8 + 8);
+    for (int y = inner.top(); y <= inner.bottom(); y += stepY) {
         const auto* row = reinterpret_cast<const QRgb*>(img.constScanLine(y));
-        pixels << row[ring.left()] << row[ring.right()];
+        for (int x = inner.left(); x <= inner.right(); x += stepX)
+            pixels << row[x];
     }
+    // 同步采样中线左右两侧紧邻像素，增强窄单字框的稳健性
+    const int midY = inner.center().y();
+    const auto* midRow = reinterpret_cast<const QRgb*>(img.constScanLine(midY));
+    if (inner.left() > 0)
+        pixels << midRow[inner.left() - 1];
+    if (inner.right() + 1 < img.width())
+        pixels << midRow[inner.right() + 1];
     return medianColor(pixels);
 }
 
@@ -98,13 +107,13 @@ QRect eraseRect(const QImage& img, const QRect& box, QRgb bg)
         int far = 0;
         const auto* row = reinterpret_cast<const QRgb*>(img.constScanLine(y));
         for (int x = r.left(); x <= r.right(); ++x)
-            far += colorDistance(row[x], bg) > 60;
+            far += colorDistance(row[x], bg) > 38;
         return far > r.width() * 6 / 10;
     };
     auto foreignCol = [&](int x) {
         int far = 0;
         for (int y = r.top(); y <= r.bottom(); ++y)
-            far += colorDistance(pixelAt(img, x, y), bg) > 60;
+            far += colorDistance(pixelAt(img, x, y), bg) > 38;
         return far > r.height() * 6 / 10;
     };
     int top = r.top(), bottom = r.bottom(), left = r.left(), right = r.right();
@@ -1089,11 +1098,13 @@ void layoutText(QTextLayout& layout, const QRectF& rect, bool multiLine, qreal t
     }
 }
 
-// 排译文的范围：译文往往比原文长，单行文字（标题、标签）往右延伸到图片边缘或右边的下一段，
+// 排译文的范围：译文往往比原文长，单行文字（标题、标签）往右延伸到面板分隔线、右边的下一段或图片边缘，
 // 按钮里的居中文字限制在按钮内部，多行段落往下延伸到下面的下一段之前
-QRectF layoutRect(const TextBlock& b, const QList<TextBlock>& all, const QSize& imageSize, const ContainerSpan& cont)
+QRectF layoutRect(const TextBlock& b, const QList<TextBlock>& all, const QImage& src, QRgb bg,
+                  const ContainerSpan& cont)
 {
     QRectF r = b.box;
+    const QSize imageSize = src.size();
     const qreal gap = qMax<qreal>(4, b.lineHeight * 0.3);
     if (!isMultiLine(b)) {
         if (cont.centered) {
@@ -1108,6 +1119,25 @@ QRectF layoutRect(const TextBlock& b, const QList<TextBlock>& all, const QSize& 
                 continue;
             if (qMin(o.box.bottom(), b.box.bottom()) > qMax(o.box.top(), b.box.top())) // 同一行
                 right = qMin(right, o.box.left() - gap);
+        }
+        // 向右扫描面板纵向分隔线或底色边界，防止侧边栏单行译文越过分栏线溢出到右侧面板
+        const int scanStart = qBound(0, qCeil(b.box.right()) + 2, imageSize.width() - 1);
+        const int scanEnd = qBound(scanStart, qFloor(right), imageSize.width() - 1);
+        const int y0 = qBound(0, qRound(b.box.top()) + 2, imageSize.height() - 1);
+        const int y1 = qBound(y0, qRound(b.box.bottom()) - 2, imageSize.height() - 1);
+        const int spanH = y1 - y0 + 1;
+        if (spanH >= 4) {
+            for (int x = scanStart; x <= scanEnd; ++x) {
+                int diff = 0;
+                for (int y = y0; y <= y1; ++y) {
+                    if (colorDistance(pixelAt(src, x, y), bg) > 22)
+                        ++diff;
+                }
+                if (diff * 10 >= spanH * 6) {
+                    right = qMin(right, qreal(x) - gap);
+                    break;
+                }
+            }
         }
         r.setRight(qMax(r.right(), right));
     } else {
@@ -1255,7 +1285,7 @@ QImage renderTranslatedImage(const QImage& image, const QList<TextBlock>& blocks
     }
     for (const Item& item : std::as_const(items)) {
         const TextBlock& b = blocks[item.index];
-        drawBlockText(p, b, layoutRect(b, blocks, image.size(), item.cont), item.text, QColor(fgs[item.index]),
+        drawBlockText(p, b, layoutRect(b, blocks, src, bgs[item.index], item.cont), item.text, QColor(fgs[item.index]),
                       item.cont, analyses[item.index].style);
     }
     p.end();
