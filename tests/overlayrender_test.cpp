@@ -267,13 +267,14 @@ int main(int argc, char** argv)
         const QRectF b1(32, 42, 340, 54); // 故意高度膨胀
         const QRectF b2(32, 122, 340, 54);
         const QList<TextBlock> blocks = {makeSingleBlock(b1, src1), makeSingleBlock(b2, src2)};
-        const QStringList tr = {QStringLiteral("Edit Account Profile"), src2};
+        // 译文与原文字形的升降部相同（同样含大写与 p/g 降部），才能直接比较墨水高度
+        const QStringList tr = {QStringLiteral("Dialog Settings Open"), src2};
         const QImage rendered = renderTranslatedImage(shot, blocks, tr);
         check("dpr preserved", qFuzzyCompare(rendered.devicePixelRatio(), 2.0));
         const int origH = measureInkHeight(shot, b1.toAlignedRect(), Qt::white);
         const int outH = measureInkHeight(rendered, b1.toAlignedRect(), Qt::white);
         check("rendered ink height matches original",
-              origH > 10 && qAbs(outH - origH) <= 5,
+              origH > 10 && qAbs(outH - origH) <= 3,
               QStringLiteral("origH=%1 outH=%2").arg(origH).arg(outH));
         // 未翻译的第 2 段像素完全保持不变
         bool unchanged = true;
