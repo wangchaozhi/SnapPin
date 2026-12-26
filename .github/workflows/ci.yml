@@ -1,14 +1,14 @@
 name: CI
 
+# Release 流水线已包含三端完整编译与单元测试；CI 仅在 PR 和手动触发时运行，避免推送 main + tag 时重复触发两套三端构建
 on:
-  push:
+  pull_request:
     branches: [main]
     paths-ignore:
       - '*.md'
       - 'docs/**'
       - 'LICENSE'
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
