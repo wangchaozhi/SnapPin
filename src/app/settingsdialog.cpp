@@ -393,23 +393,6 @@ QWidget* SettingsDialog::createTranslatePage()
     form->addRow(keyHint);
     layout->addWidget(online);
 
-    auto* privacy = new QGroupBox(tr("隐私"), page);
-    auto* privacyLayout = new QVBoxLayout(privacy);
-    auto* privacyText = new QLabel(
-        tr("截图和贴图的文字识别始终在本机完成。使用在线翻译服务时，识别出的文字（不含图片）会发送到上面填写的接口地址；"
-           "第一次发送到某个服务器之前会先询问你。macOS 系统翻译和本机 Ollama 不会把文字发出本机。"),
-        privacy);
-    privacyText->setWordWrap(true);
-    privacyLayout->addWidget(privacyText);
-    auto* revoke = new QPushButton(tr("重新询问是否发送"), privacy);
-    revoke->setToolTip(tr("忘掉已经同意过的在线服务，下次翻译时重新询问"));
-    connect(revoke, &QPushButton::clicked, this, [revoke] {
-        QSettings().remove(QStringLiteral("translate/consentedHosts"));
-        revoke->setEnabled(false);
-    });
-    privacyLayout->addWidget(revoke, 0, Qt::AlignLeft);
-    layout->addWidget(privacy);
-
     auto updateEnabled = [this, online] {
         online->setEnabled(m_translateEngine->currentData().toString() == QLatin1String("openai"));
     };

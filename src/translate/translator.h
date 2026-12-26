@@ -6,7 +6,6 @@
 #include <QPointer>
 
 struct AppSettings;
-class QWidget;
 
 struct TranslateResult {
     QStringList texts; // 与请求一一对应
@@ -15,7 +14,7 @@ struct TranslateResult {
     QString host;      // 文字发到了哪个服务器；本机翻译为空
 };
 
-// 按设置选择翻译引擎。在线引擎第一次往某个服务器发送文字前，先弹窗说明并征得同意
+// 按设置选择翻译引擎
 class Translator : public QObject {
     Q_OBJECT
 public:
@@ -32,15 +31,8 @@ public:
     static void setTargetLanguage(const QString& code);
 
     // target 可以是 "auto"，按 texts 的内容决定；context 销毁后不再回调
-    void translate(const QStringList& texts, const QString& target, QWidget* dialogParent, QObject* context,
-                   Callback onDone);
-
-    // 用户同意过往这个服务器发送文字
-    static bool hostConsented(const QString& host);
-    static void setHostConsented(const QString& host, bool consented);
+    void translate(const QStringList& texts, const QString& target, QObject* context, Callback onDone);
 
 private:
-    bool askConsent(QWidget* parent);
-
     QPointer<TranslationEngine> m_engine;
 };

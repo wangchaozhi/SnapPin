@@ -475,7 +475,7 @@ void AppContext::translatePin(PinWindow* pin, bool closeOnFail)
         safePin->setStatus(m_translator->remoteHost().isEmpty()
                                ? tr("正在翻译…（双击取消）")
                                : tr("正在翻译（%1）… 双击取消").arg(m_translator->remoteHost()));
-        m_translator->translate(texts, Translator::targetLanguage(), safePin, safePin,
+        m_translator->translate(texts, Translator::targetLanguage(), safePin,
                                 [safePin, image, blocks, fail](const TranslateResult& t) {
                                     if (!safePin)
                                         return;

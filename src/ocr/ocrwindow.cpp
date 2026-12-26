@@ -345,7 +345,7 @@ void OcrWindow::translate()
               false);
     const int request = ++m_translateRequest;
     // 整段一起翻译，保留换行，左右两边的行大致对应
-    m_translator->translate({text}, m_targetCombo->currentData().toString(), this, this,
+    m_translator->translate({text}, m_targetCombo->currentData().toString(), this,
                             [this, request](const TranslateResult& r) {
                                 if (request != m_translateRequest)
                                     return;

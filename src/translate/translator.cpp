@@ -7,15 +7,12 @@
 #include "systemengine.h"
 #endif
 
-#include <QMessageBox>
-#include <QPushButton>
 #include <QPointer>
 #include <QSettings>
 #include <memory>
 
 namespace {
 const QString kTargetKey = QStringLiteral("translate/target");
-const QString kConsentKey = QStringLiteral("translate/consentedHosts");
 } // namespace
 
 Translator::Translator(QObject* parent)
@@ -55,45 +52,7 @@ void Translator::setTargetLanguage(const QString& code)
     QSettings().setValue(kTargetKey, code);
 }
 
-bool Translator::hostConsented(const QString& host)
-{
-    return QSettings().value(kConsentKey).toStringList().contains(host);
-}
-
-void Translator::setHostConsented(const QString& host, bool consented)
-{
-    QSettings s;
-    QStringList hosts = s.value(kConsentKey).toStringList();
-    hosts.removeAll(host);
-    if (consented)
-        hosts << host;
-    s.setValue(kConsentKey, hosts);
-}
-
-bool Translator::askConsent(QWidget* parent)
-{
-    const QString host = m_engine->remoteHost();
-    if (host.isEmpty() || hostConsented(host))
-        return true;
-    QMessageBox box(QMessageBox::Information, tr("在线翻译 - SnapPin"),
-                    tr("翻译时，从截图里识别出的文字会发送到 %1（%2）。").arg(host, m_engine->name()),
-                    QMessageBox::NoButton, parent);
-    box.setInformativeText(tr("截图本身不会上传，只发送文字。文字可能包含你屏幕上的隐私信息，"
-                              "该服务会怎样保存和使用这些内容，取决于它的隐私政策。\n\n"
-                              "不想让文字离开本机，可以在“设置 → 翻译”里改用本机的翻译引擎。"));
-    QPushButton* ok = box.addButton(tr("同意并翻译"), QMessageBox::AcceptRole);
-    box.addButton(QMessageBox::Cancel);
-    box.setDefaultButton(ok);
-    box.setWindowFlag(Qt::WindowStaysOnTopHint);
-    box.exec();
-    if (box.clickedButton() != ok)
-        return false;
-    setHostConsented(host, true);
-    return true;
-}
-
-void Translator::translate(const QStringList& texts, const QString& target, QWidget* dialogParent, QObject* context,
-                           Callback onDone)
+void Translator::translate(const QStringList& texts, const QString& target, QObject* context, Callback onDone)
 {
     TranslateResult result;
     if (!m_engine) {
@@ -107,21 +66,6 @@ void Translator::translate(const QStringList& texts, const QString& target, QWid
     result.host = engine->remoteHost();
     result.error = engine->setupError();
     if (!result.error.isEmpty()) {
-        onDone(result);
-        return;
-    }
-    if (!askConsent(dialogParent)) {
-        if (!guard)
-            return;
-        result.error = tr("已取消：没有同意把文字发送到 %1").arg(result.host);
-        onDone(result);
-        return;
-    }
-    // 弹窗期间窗口可能已关闭，或用户在设置里切换了翻译引擎
-    if (!guard)
-        return;
-    if (!engine || engine != m_engine) {
-        result.error = tr("翻译设置已更改，请重试");
         onDone(result);
         return;
     }
