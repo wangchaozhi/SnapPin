@@ -427,10 +427,7 @@ QWidget* SettingsDialog::createTranslatePage()
     }
 
     auto* offlineFooter = new QHBoxLayout;
-    auto* dictHint = new QLabel(
-        tr("已内置 6 万词条离线英汉词典（OCR 窗口划词即查）。"), offline);
-    dictHint->setWordWrap(true);
-    dictHint->setStyleSheet(QStringLiteral("color:gray;"));
+    offlineFooter->addStretch();
     auto* openModelsDir = new QPushButton(tr("打开模型目录"), offline);
     openModelsDir->setFocusPolicy(Qt::NoFocus);
     connect(openModelsDir, &QPushButton::clicked, page, [] {
@@ -438,7 +435,6 @@ QWidget* SettingsDialog::createTranslatePage()
         QDir().mkpath(dir);
         QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
     });
-    offlineFooter->addWidget(dictHint, 1);
     offlineFooter->addWidget(openModelsDir);
     offlineLayout->addLayout(offlineFooter);
     layout->addWidget(offline);
@@ -523,14 +519,22 @@ QWidget* SettingsDialog::createTranslatePage()
     form->addRow(keyHint);
     layout->addWidget(online);
 
-    auto updateEnabled = [this, online] {
-        online->setEnabled(m_translateEngine->currentData().toString() == QLatin1String("openai"));
+    auto* dictHint = new QLabel(tr("已内置 6 万词条离线英汉词典（OCR 窗口划词即查）。"), page);
+    dictHint->setWordWrap(true);
+    dictHint->setStyleSheet(QStringLiteral("color:gray;"));
+    layout->addWidget(dictHint);
+
+    auto updateEnginePanel = [this, offline, online] {
+        const QString eng = m_translateEngine->currentData().toString();
+        offline->setVisible(eng == QLatin1String("local"));
+        online->setVisible(eng == QLatin1String("openai"));
+        if (eng == QLatin1String("openai"))
+            refreshModels(false);
     };
-    connect(m_translateEngine, &QComboBox::currentIndexChanged, this, updateEnabled);
+    connect(m_translateEngine, &QComboBox::currentIndexChanged, this, updateEnginePanel);
     const int engineIndex = m_translateEngine->findData(m_settings.translateEngine);
     m_translateEngine->setCurrentIndex(engineIndex >= 0 ? engineIndex : m_translateEngine->count() - 1);
-    updateEnabled();
-    refreshModels(false);
+    updateEnginePanel();
 
     layout->addStretch();
     return page;
