@@ -88,7 +88,7 @@ void LocalEngine::translate(const QStringList& texts, const QString& target, QOb
             }
         }
         const QString dirLabel = targetIsCjk ? tr("英 → 中") : tr("中 → 英");
-        onDone({}, tr("尚未下载「%1」离线翻译模型包，请在“设置 → 翻译”中下载（支持断点续传）").arg(dirLabel));
+        onDone({}, tr("尚未下载「%1」离线翻译模型包，请在“设置 → 翻译”中下载").arg(dirLabel));
         return;
     }
 

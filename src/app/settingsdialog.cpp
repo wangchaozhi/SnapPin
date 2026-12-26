@@ -317,7 +317,7 @@ QWidget* SettingsDialog::createTranslatePage()
     engineForm->addRow(tr("翻译引擎："), m_translateEngine);
     layout->addLayout(engineForm);
 
-    auto* offline = new QGroupBox(tr("离线翻译模型（支持断点续传）"), page);
+    auto* offline = new QGroupBox(tr("离线翻译模型"), page);
     auto* offlineLayout = new QVBoxLayout(offline);
     offlineLayout->setSpacing(8);
 
@@ -382,7 +382,7 @@ QWidget* SettingsDialog::createTranslatePage()
                 deleteBtn->setEnabled(false);
                 break;
             case ModelPackStatus::Partial:
-                statusLabel->setText(tr("已暂停 %1 / %2（可续传）")
+                statusLabel->setText(tr("已暂停 %1 / %2")
                                          .arg(formatMB(p.downloadedBytes), formatMB(p.totalBytes)));
                 actionBtn->setText(tr("继续下载"));
                 actionBtn->setEnabled(true);
@@ -428,7 +428,7 @@ QWidget* SettingsDialog::createTranslatePage()
 
     auto* offlineFooter = new QHBoxLayout;
     auto* dictHint = new QLabel(
-        tr("已内置 6 万词条离线英汉词典（OCR 窗口划词即查）；下载模型包中断后自动保留断点续传。"), offline);
+        tr("已内置 6 万词条离线英汉词典（OCR 窗口划词即查）。"), offline);
     dictHint->setWordWrap(true);
     dictHint->setStyleSheet(QStringLiteral("color:gray;"));
     auto* openModelsDir = new QPushButton(tr("打开模型目录"), offline);

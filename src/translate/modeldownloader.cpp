@@ -303,7 +303,7 @@ void ModelDownloader::startCurrentFileRequest(const QString& packId)
         cleanupReply(*job);
         m_jobs.erase(it);
         ModelPackProgress p = inspectPack(spec, targetDir);
-        p.error = tr("所有镜像源均下载失败，请检查网络或代理设置后点击继续（已保留断点）");
+        p.error = tr("所有镜像源均下载失败，请检查网络或代理设置后重试");
         emit progressChanged(packId, p);
         emit finished(packId, false, p.error);
         return;
@@ -490,8 +490,8 @@ void ModelDownloader::handleFileFinished(const QString& packId)
     const QString targetDir = job->targetDir;
     m_jobs.erase(it);
     ModelPackProgress p = inspectPack(spec, targetDir);
-    p.error = status ? tr("下载失败（HTTP %1，已保留断点可续传）").arg(status)
-                     : tr("下载失败：%1（已保留断点可续传）").arg(errStr);
+    p.error = status ? tr("下载失败（HTTP %1）").arg(status)
+                     : tr("下载失败：%1").arg(errStr);
     emit progressChanged(packId, p);
     emit finished(packId, false, p.error);
 }
