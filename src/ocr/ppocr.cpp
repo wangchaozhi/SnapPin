@@ -19,8 +19,9 @@ namespace {
 constexpr float kDetThresh = 0.3f;    // 概率图二值化阈值
 constexpr float kBoxThresh = 0.5f;    // 文字框平均概率低于它丢弃
 constexpr float kUnclipRatio = 1.6f;  // 检测框外扩比例（模型输出的区域比文字小）
-constexpr int kDetMinSide = 736;      // 短边放大到这个尺寸再检测，截图里的小字也能检出
-constexpr int kDetMaxSide = 1600;     // 长边上限：Retina 大图缩小后再做框检测（识别裁剪仍用原图），大幅降耗时与内存峰值
+constexpr int kDetMinSide = 736;             // 短边放大到这个尺寸再检测，截图里的小字也能检出
+constexpr int kDetMaxSide = 2560;            // 长边上限：保证细长单行截图有足够分辨率，不切碎单词
+constexpr double kDetMaxPixels = 1600.0 * 1600.0; // 总像素面积上限：大尺寸全屏截图缩小检测，控耗时与内存峰值
 constexpr int kMaxBoxes = 1000;
 constexpr int kRecHeight = 48;
 constexpr int kRecMinWidth = 320;
@@ -228,6 +229,9 @@ QList<QRect> PpOcrEngine::Impl::detect(const QImage& rgb)
     double ratio = std::min(srcW, srcH) < kDetMinSide ? double(kDetMinSide) / std::min(srcW, srcH) : 1.0;
     if (std::max(srcW, srcH) * ratio > kDetMaxSide)
         ratio = double(kDetMaxSide) / std::max(srcW, srcH);
+    const double scaledPixels = double(srcW) * double(srcH) * ratio * ratio;
+    if (scaledPixels > kDetMaxPixels)
+        ratio *= std::sqrt(kDetMaxPixels / scaledPixels);
     const int w = roundTo32(srcW * ratio);
     const int h = roundTo32(srcH * ratio);
     // 归一化到 [-1, 1]（RapidOCR 对 PP-OCRv5 的配置；用 ImageNet 均值方差时检测框偏大，识别会丢字）
